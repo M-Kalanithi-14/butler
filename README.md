@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon/butler-1024.png" width="96" alt="Butler icon">
+</p>
+
 # Butler and Alfred
 
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](https://github.com/M-Kalanithi-14/butler#licence)

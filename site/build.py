@@ -43,13 +43,14 @@ HEAD = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Butler guide</title>
 __THEME_SCRIPT__
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><nav class="nav" aria-label="Main">
-<a class="brand" href="../"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.75" y="5.75" width="11.5" height="11.5" rx="2"/><path d="M5.75 2.75h9.5a2 2 0 0 1 2 2v9.5"/></svg>Butler</a>
+<a class="brand" href="../"><img src="../favicon.png" width="24" height="24" alt="">Butler</a>
 <div class="nav-links"><a href="../#formats">Formats</a><a href="../#how">How it works</a><a href="../#feedback">Feedback</a><a class="keep" href="./" aria-current="page">Guide</a></div>
 __THEME_BUTTON__
 </nav></header>
@@ -108,7 +109,7 @@ def main() -> None:
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs" / "schemas").mkdir(parents=True)
-    for f in ("index.html", "style.css", "favicon.svg", "app.js", "reviews.json"):
+    for f in ("index.html", "style.css", "favicon.png", "apple-touch-icon.png", "app.js", "reviews.json"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     shutil.copytree(ROOT / "docs" / "img", OUT / "docs" / "img")  # embedded by the guide only

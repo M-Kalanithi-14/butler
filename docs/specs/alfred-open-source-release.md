@@ -2,7 +2,7 @@
 
 - Spec ID: SPEC-001
 - Version: 0.5
-- Status: Done (release pending)
+- Status: Done
 - Owner: Opus (main session)
 
 ## 1. Aim
@@ -99,7 +99,7 @@ Make Butler open source under MIT OR Apache-2.0, ship the desktop app under the 
 | AC-7 | `cargo tauri build` writes an NSIS and an MSI installer named Alfred 1.0.0. | manual command | Pass |
 | AC-8 | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all` pass. | all | Pass |
 | AC-9 | `python site/build.py` builds without errors and `site/dist/index.html` contains the Alfred section. | manual command | Pass |
-| AC-10 | Release `v1.0.0` exists with four assets and the checksums match. | `gh release view` | Not run |
+| AC-10 | Release `v1.0.0` exists with four assets and the checksums match. | `gh release view` | Pass |
 
 ## 8. Change log
 
@@ -110,3 +110,4 @@ Make Butler open source under MIT OR Apache-2.0, ship the desktop app under the 
 | 0.3 | 2026-12-21 | Owner asked for a new public repo `butler` as production, no personal data or samples committed, protected `main` (FR-18, T-8a). Release goes to the new repo. |
 | 0.4 | 2026-12-21 | Owner allows being named in the public repo; licence stays MIT OR Apache-2.0, copyright "MK". |
 | 0.5 | 2026-12-21 | Close: AC-1 to AC-9 pass (102 tests; window test 10 steps). Deviations: NFR-2 memory about 400 MB, target 150 MB not met; FR-6 merge conflicts show a message (no resolve request in the GUI backend); FR-3 new uncommitted source shows no via-proxy; icons drawn with Pillow, not `cargo tauri icon`. |
+| 0.6 | 2026-12-21 | Released v1.0.0 on public M-Kalanithi-14/butler (one fresh commit, noreply author, main protected); checksums verified after download. Binaries built with --remap-path-prefix so no local paths are embedded. |
