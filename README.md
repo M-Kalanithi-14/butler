@@ -139,11 +139,16 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Status
 
-Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app, a native-speaker check of the Hindi and Tamil text, and a manual check of the Office adapters on three real files. See `docs/STATUS.md`.
+Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app and a native-speaker check of the Hindi and Tamil text.
 
 ## Contributing
 
 See `CONTRIBUTING.md`.
+
+## Contributors
+
+- [MK](https://github.com/M-Kalanithi-14): author and maintainer
+- [Claude](https://claude.ai) (Anthropic): co-author of the code, tests and documentation, credited with `Co-authored-by` on commits
 
 ## Licence
 

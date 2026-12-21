@@ -270,3 +270,17 @@ footer nav{display:flex;gap:24px}
   .view{grid-template-columns:1fr}
 }
 #download .actions{margin-top:24px}
+
+/* downloads with copyable SHA-256 */
+.dl{margin-top:32px;border-top:1px solid var(--line)}
+.dl-row{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);gap:8px 24px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.dl-name{font-weight:500;text-decoration:none}
+.dl-name span{display:block;font:400 12px/16px var(--mono);color:var(--text-3);margin-top:4px}
+.hash{display:flex;align-items:center;gap:8px;min-width:0;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:4px 4px 4px 12px}
+.hash code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;font:400 12px/28px var(--mono);color:var(--text-2);user-select:all}
+.copy{flex:none;height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text);font:500 13px var(--sans);cursor:pointer;transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+.copy:hover{border-color:var(--accent)}
+@media (max-width:640px){.dl-row{grid-template-columns:1fr}}
+/* images in docs never wider than the screen */
+.prose img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+.prose figure{margin:24px 0;max-width:100%}
