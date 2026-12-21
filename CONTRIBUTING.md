@@ -33,3 +33,13 @@ python site/build.py   # only if you changed site/ or docs/
 ## Reporting a problem
 
 Open an issue with the command you ran, its output, the `butler --version` and your operating system.
+
+## Site feedback
+
+The site reads `site/reviews.json`, an array of quote cards. It ships as `[]`. Add an entry only with the author's permission, from a feedback issue that ticked the quote box. Each entry has this shape:
+
+```json
+{"quote": "The text to show", "name": "Optional name", "role": "Optional role", "source_url": "https://example.org/optional-https-link"}
+```
+
+Only `quote` is required. `source_url` must start with `https://`; other values are not linked.

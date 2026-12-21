@@ -1,0 +1,48 @@
+name: Feedback
+description: Tell us what you used Butler or Alfred for, and what worked and what did not.
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thank you. Do not include personal data, patient information or real client files. Describe the work in general terms."
+  - type: dropdown
+    id: product
+    attributes:
+      label: Which product did you use?
+      options:
+        - Alfred (desktop app)
+        - butler (command line)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: used_for
+    attributes:
+      label: What did you use it for?
+      placeholder: For example, versions of a thesis, a shared lab folder, or a dataset with changing rows.
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked?
+  - type: textarea
+    id: did_not
+    attributes:
+      label: What did not work?
+  - type: checkboxes
+    id: may_quote
+    attributes:
+      label: Permission
+      options:
+        - label: "You may quote what I wrote here on the Butler site. I understand that I can ask for it to be removed."
+  - type: input
+    id: name
+    attributes:
+      label: Name to show (optional)
+  - type: input
+    id: role
+    attributes:
+      label: Role to show (optional)
+      placeholder: For example, PhD student, research nurse, archivist.

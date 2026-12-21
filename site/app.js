@@ -1,0 +1,203 @@
+/* Butler site: theme toggle, reviews, and the scripted Alfred window. No framework, no build step. */
+(function () {
+  'use strict';
+  var root = document.documentElement;
+  var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var scheme = window.matchMedia('(prefers-color-scheme: dark)');
+  var ISSUE = 'https://github.com/M-Kalanithi-14/butler/issues/new?template=feedback.yml';
+
+  // Theme. The inline script in <head> sets data-theme before first paint; this keeps the buttons in step.
+  var toggles = [].slice.call(document.querySelectorAll('[data-theme-toggle]'));
+  function paint(theme) {
+    root.setAttribute('data-theme', theme);
+    toggles.forEach(function (b) { b.setAttribute('aria-pressed', String(theme === 'dark')); });
+  }
+  function stored() {
+    try { var v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' ? v : null; } catch (e) { return null; }
+  }
+  paint(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+  toggles.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('theme', next); } catch (e) { /* private mode: the choice lasts for this page only */ }
+      paint(next);
+    });
+  });
+  // Without a saved choice, follow the system setting as it changes.
+  scheme.addEventListener('change', function (e) { if (!stored()) paint(e.matches ? 'dark' : 'light'); });
+
+  // Reviews: reviews.json is the only source. Text is set with textContent; links must be https.
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function emptyCard() {
+    var card = el('article', 'quote');
+    card.appendChild(el('p', '', 'No reviews yet. Used Butler or Alfred on real work? Tell us what worked and what did not.'));
+    var a = el('a', 'quote-link', 'Leave feedback on GitHub');
+    a.href = ISSUE;
+    card.appendChild(a);
+    return card;
+  }
+  function reviewCard(r) {
+    var card = el('figure', 'quote');
+    var bq = el('blockquote');
+    bq.appendChild(el('p', '', r.quote));
+    card.appendChild(bq);
+    var who = el('figcaption', 'who');
+    if (typeof r.name === 'string' && r.name) who.appendChild(el('span', 'who-name', r.name));
+    if (typeof r.role === 'string' && r.role) who.appendChild(el('span', 'who-role', r.role));
+    if (typeof r.source_url === 'string' && /^https:\/\//.test(r.source_url)) {
+      var s = el('a', 'quote-link', 'Source');
+      s.href = r.source_url;
+      s.rel = 'noopener noreferrer';
+      s.target = '_blank';
+      who.appendChild(s);
+    }
+    card.appendChild(who);
+    return card;
+  }
+  var quotes = document.getElementById('quotes');
+  if (quotes) {
+    fetch('reviews.json', { cache: 'no-cache' })
+      .then(function (res) { return res.ok ? res.json() : []; })
+      .catch(function () { return []; })
+      .then(function (items) {
+        var ok = Array.isArray(items) ? items.filter(function (r) { return r && typeof r.quote === 'string' && r.quote.trim() !== ''; }) : [];
+        quotes.textContent = '';
+        if (ok.length) ok.forEach(function (r) { quotes.appendChild(reviewCard(r)); });
+        else quotes.appendChild(emptyCard());
+      });
+  }
+
+  // The Alfred window. One script drives it: each scene is a pure function of elapsed time,
+  // so a tab click can jump to any scene and the loop continues from there.
+  var win = document.getElementById('win');
+  if (win) demo(win);
+
+  function demo(win) {
+    function q(s) { return win.querySelector(s); }
+    function qa(s) { return [].slice.call(win.querySelectorAll(s)); }
+    function cls(node, c, on) { if (node) node.classList.toggle(c, !!on); }
+    function text(node, s) { if (node && node.textContent !== s) node.textContent = s; }
+    function hide(node, h) { if (node && node.hidden !== h) node.hidden = h; }
+    function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+
+    var panes = {};
+    qa('[data-pane]').forEach(function (p) { panes[p.getAttribute('data-pane')] = p; });
+    var tabs = qa('[data-tab]');
+    var fills = tabs.map(function (b) { return b.querySelector('.prog i'); });
+    var files = qa('.file');
+    var listView = q('[data-view="list"]');
+    var diffView = q('[data-view="diff"]');
+    var revealed = qa('.diff-doc .w').map(function (n, i) { return [n, 400 + i * 90]; })
+      .concat(qa('.diff-csv .w').map(function (n, i) { return [n, 2000 + i * 160]; }));
+    var dlg = q('[data-dlg]'), typed = q('[data-typed]'), save = q('[data-save]'), entry = q('[data-entry]');
+    var bField = q('[data-bname]'), bNew = q('[data-new]'), bNewCur = q('[data-new-cur]'), bMainCur = q('[data-main-cur]');
+    var bHead = q('[data-branch]'), create = q('[data-create]');
+    var seg = { light: q('[data-seg="light"]'), dark: q('[data-seg="dark"]') };
+    var MSG = 'Revise storage conditions';
+    var BRANCH = 'field-trip';
+    var themeWanted = null;
+
+    function show(tab) { Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== tab; }); }
+    function opposite() { return root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; }
+
+    var SCENES = [
+      { tab: 'changes', dur: 3600, run: function (t) {
+        show('changes');
+        hide(listView, false); hide(diffView, true);
+        files.forEach(function (f, i) { cls(f, 'on', t >= 200 + i * 300); });
+      } },
+      { tab: 'versions', dur: 3800, run: function (t) {
+        show('versions');
+        hide(dlg, t < 300 || t >= 2700);
+        text(typed, MSG.slice(0, clamp(Math.floor((t - 500) / 55), 0, MSG.length)));
+        cls(save, 'on', t >= 2200 && t < 2700);
+        hide(entry, t < 2700);
+      } },
+      { tab: 'changes', dur: 4000, run: function (t) {
+        show('changes');
+        hide(listView, true); hide(diffView, false);
+        revealed.forEach(function (p) { cls(p[0], 'on', t >= p[1]); });
+      } },
+      { tab: 'branches', dur: 3800, run: function (t) {
+        show('branches');
+        var typedName = t < 1700 ? BRANCH.slice(0, clamp(Math.floor((t - 300) / 70), 0, BRANCH.length)) : '';
+        text(bField, typedName || 'branch name');
+        cls(bField, 'muted-text', !typedName);
+        cls(create, 'on', t >= 1500 && t < 1700);
+        hide(bNew, t < 1700);
+        var switched = t >= 2500;
+        text(bNewCur, switched ? 'current' : 'new');
+        hide(bMainCur, switched);
+        text(bHead, switched ? BRANCH : 'main');
+      } },
+      { tab: 'settings', dur: 3600, run: function (t) {
+        show('settings');
+        var flip = t >= 1200 && t < 3000;
+        // the window flips to the opposite theme for a while, then returns to the page theme
+        themeWanted = flip ? opposite() : null;
+        var effective = flip ? opposite() : root.getAttribute('data-theme');
+        cls(seg.light, 'on', effective !== 'dark');
+        cls(seg.dark, 'on', effective === 'dark');
+      } }
+    ];
+
+    var idx = 0, t = 0, last = 0, dirty = true, hover = false, focus = false, inView = true;
+    var reduced = motion.matches;
+    if (reduced) { idx = 2; t = SCENES[2].dur; }
+
+    function applyTheme(v) {
+      if (v) { if (win.getAttribute('data-theme') !== v) win.setAttribute('data-theme', v); }
+      else if (win.hasAttribute('data-theme')) win.removeAttribute('data-theme');
+    }
+    function render() {
+      var s = SCENES[idx];
+      themeWanted = null;
+      s.run(t);
+      applyTheme(themeWanted);
+      tabs.forEach(function (b, i) {
+        var active = b.getAttribute('data-tab') === s.tab;
+        if (active) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+        fills[i].style.transform = 'scaleX(' + (active && !reduced ? clamp(t / s.dur, 0, 1) : 0).toFixed(3) + ')';
+      });
+    }
+    function paused() { return hover || focus || !inView || document.hidden; }
+    function tick(now) {
+      var dt = last ? now - last : 0;
+      last = now;
+      if (!paused()) {
+        t += dt;
+        if (t >= SCENES[idx].dur) { idx = (idx + 1) % SCENES.length; t = 0; }
+        dirty = true;
+      }
+      if (dirty) { render(); dirty = false; }
+      requestAnimationFrame(tick);
+    }
+    function jump(i) {
+      idx = i;
+      t = reduced ? SCENES[i].dur : 0;
+      if (reduced) render(); else dirty = true;
+    }
+
+    tabs.forEach(function (b) {
+      b.addEventListener('click', function () {
+        var tab = b.getAttribute('data-tab');
+        var i = SCENES[idx].tab === tab ? idx : SCENES.map(function (s) { return s.tab; }).indexOf(tab);
+        jump(i);
+      });
+    });
+    win.addEventListener('pointerenter', function () { hover = true; });
+    win.addEventListener('pointerleave', function () { hover = false; });
+    win.addEventListener('focusin', function () { focus = true; });
+    win.addEventListener('focusout', function (e) { focus = win.contains(e.relatedTarget); });
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) { inView = entries[0].isIntersecting; }, { threshold: 0.2 }).observe(win);
+    }
+
+    if (reduced) render(); else requestAnimationFrame(tick);
+  }
+})();
