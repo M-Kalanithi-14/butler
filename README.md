@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon/butler-1024.png" width="96" alt="Butler icon">
+</p>
+
 # Butler and Alfred
 
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](https://github.com/M-Kalanithi-14/butler#licence)
@@ -130,10 +134,7 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Documents
 
-- `SPEC.md` is the source of truth. Work goes one milestone at a time.
-- `docs/STATUS.md` lists what each milestone built, how it was tested and its known limits.
-- `docs/FORMAT.md` describes the on-disk format.
-- `docs/OPEN_QUESTIONS.md` lists decisions that wait for an answer.
+- `docs/guide/` is the beginner's guide: start with `index.md`, then `first-steps.md`, `commands.md` and `alfred.md`.
 - `site/` holds the public site. `python site/build.py` builds it into `site/dist`.
 
 ## Status
