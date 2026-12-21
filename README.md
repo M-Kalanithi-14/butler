@@ -1,0 +1,149 @@
+# Butler and Alfred
+
+[![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](https://github.com/M-Kalanithi-14/butler#licence)
+[![CI](https://github.com/M-Kalanithi-14/butler/actions/workflows/ci.yml/badge.svg)](https://github.com/M-Kalanithi-14/butler/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/M-Kalanithi-14/butler)](https://github.com/M-Kalanithi-14/butler/releases/latest)
+
+One version history for every file in a project folder.
+
+**Butler** is the engine and the command line. **Alfred** is the desktop window that sits on top of it. Both are one Rust program family: Alfred calls the same engine as `butler`, in the same process.
+
+Butler saves each version of a folder and shows what changed in a way that fits the file type: paragraphs in a Word file, rows in a CSV, tags in a DICOM image. It is a single Rust program with a command line and a desktop window.
+
+Site and docs: https://m-kalanithi-14.github.io/butler/
+
+```console
+$ butler commit -m "First draft of methods"
+[8df04a36ac63] 2 files, 8 new objects
+$ butler milestone draft-1 -m "sent to supervisor"
+Milestone draft-1 at 8df04a36ac63
+
+# edit thesis.docx and samples.csv
+$ butler diff
+modified samples.csv (csv)
+  + row=2 [row]
+      + {"id":"2","mass_g":"5.1"}
+modified thesis.docx (docx)
+  ~ block=2 [paragraph]
+      - Samples were stored at 4 degrees for two days.
+      + Samples were stored at -20 degrees for seven days.
+  + block=4 [paragraph]
+      + Results are reported as mean and SD.
+```
+
+The session above is real output from the 0.1.0 build.
+
+## Alfred
+
+Alfred shows a folder's changes with an icon for each file type, saves versions, browses the timeline, shows diffs, restores files, locks, pushes, pulls and reviews. The text is in English, Hindi and Tamil. There is a light and a dark theme.
+
+| | |
+| --- | --- |
+| ![Welcome](docs/img/welcome.png) | ![Changes](docs/img/changes.png) |
+| ![Versions](docs/img/versions.png) | ![Diff](docs/img/diff.png) |
+| ![Branches](docs/img/branches.png) | ![Settings](docs/img/settings.png) |
+
+![Dark theme](docs/img/dark.png)
+
+
+## What it does
+
+| Area | What you get |
+| --- | --- |
+| Formats | Adapters for docx, xlsx, pptx, pdf, images, DICOM, CSV, JSON, notebooks and text. Any other file is stored whole and shown as binary. |
+| Storage | Content-defined chunks and a zip-aware chunker. Ten saves of a Word file with 750 KB of images, one word changed each time, take 1,387,376 bytes. Whole-file copies take 5,069,272. |
+| History | Commit, log, show, restore, branches, merge, milestones and tags. `fsck` checks the repository. |
+| Sharing | Push and pull through a plain folder, with packs, advisory locks and `gc`. |
+| Research | `run` records a command with its inputs and outputs. Export PROV-O (JSON-LD or Turtle) and RO-Crate. |
+| Checked work | ed25519 signatures, reviews on a version, a clinical profile with a reason for change, a de-identification check and a hash-chained audit log. |
+| Leaving | `export git` writes a Git repository, with large files as LFS pointers. |
+| Autosave | `watch` saves to a hidden branch while you edit. `squash-autosave` turns the saves into one commit. |
+| Desktop app | Tauri window in English, Hindi and Tamil. It calls the same engine in the same process. |
+
+## Install
+
+Download from the [v1.0.0 release](https://github.com/M-Kalanithi-14/butler/releases/tag/v1.0.0):
+
+| File | For |
+| --- | --- |
+| [`butler-1.0.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/butler-1.0.0-windows-x64.exe) | The `butler` command line, Windows x64 |
+| [`Alfred_1.0.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64-setup.exe) | Alfred installer, Windows x64 |
+| [`Alfred_1.0.0_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64_en-US.msi) | Alfred MSI package, Windows x64 |
+| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/SHA256SUMS.txt) | Checksums for the files above |
+
+The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first. On other systems, build from source.
+
+## Quick start
+
+```console
+butler init my-project
+cd my-project
+butler commit -m "First version"
+butler log
+```
+
+Or open the folder in Alfred and press Save version.
+
+## Build and run
+
+You need the Rust toolchain pinned in `rust-toolchain.toml`.
+
+```console
+cargo build --release -p butler-cli
+./target/release/butler --version
+./target/release/butler init my-project
+```
+
+The desktop app is outside the root workspace, because it needs a web view (WebView2 on Windows, system web libraries on Linux):
+
+```console
+cd crates/butler-gui/src-tauri
+cargo run
+```
+
+## Commands
+
+Every command prints an example with `--help`. Add `--json` for one JSON document on stdout.
+
+| Group | Commands |
+| --- | --- |
+| Basics | `init` `commit` `status` `log` `show` `diff` `restore` `config` `whoami` |
+| Branches | `branch` `switch` `merge` `resolve` `milestone` `tag` |
+| Remotes | `remote` `push` `pull` `clone` `lock` `unlock` `locks` `gc` `fsck` |
+| Research | `run` `rerun` `export prov` `export rocrate` `export git` |
+| Review | `keys` `verify` `review` `audit` `profile` |
+| Autosave | `watch` `squash-autosave` |
+
+## Checks
+
+```console
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --all
+cargo test -p butler-cli --features test-hooks
+cargo deny check
+```
+
+## Architecture
+
+A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objects, packs), `butler-chunker`, `butler-adapters` and `butler-adapter-proto` (file formats), `butler-remote`, `butler-prov`, `butler-policy`, `butler-types`, `butler-cli` (the `butler` binary) and `butler-gui` (Alfred, a Tauri app). See `SPEC.md` section 5.
+
+## Documents
+
+- `SPEC.md` is the source of truth. Work goes one milestone at a time.
+- `docs/STATUS.md` lists what each milestone built, how it was tested and its known limits.
+- `docs/FORMAT.md` describes the on-disk format.
+- `docs/OPEN_QUESTIONS.md` lists decisions that wait for an answer.
+- `site/` holds the public site. `python site/build.py` builds it into `site/dist`.
+
+## Status
+
+Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app, a native-speaker check of the Hindi and Tamil text, and a manual check of the Office adapters on three real files. See `docs/STATUS.md`.
+
+## Contributing
+
+See `CONTRIBUTING.md`.
+
+## Licence
+
+MIT OR Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`. Copyright (c) 2026 MK.

@@ -1,0 +1,58 @@
+---
+source: crates/butler-adapters/src/ipynb.rs
+expression: "Ipynb.diff(&a, &b, &DiffOptions::default()).unwrap()"
+---
+{
+  "schema": "butler.changeset/1",
+  "path": "",
+  "adapter": "ipynb",
+  "adapter_version": 1,
+  "old": null,
+  "new": null,
+  "summary": {
+    "added": 1,
+    "removed": 0,
+    "modified": 2,
+    "moved": 1
+  },
+  "changes": [
+    {
+      "op": "modify",
+      "kind": "cell_source",
+      "locator": "cells/1",
+      "label": "x=10",
+      "before": "x=1",
+      "after": "x=10",
+      "inline": [
+        {
+          "op": "delete",
+          "text": "x=1"
+        },
+        {
+          "op": "insert",
+          "text": "x=10"
+        }
+      ]
+    },
+    {
+      "op": "modify",
+      "kind": "cell_outputs",
+      "locator": "cells/1",
+      "before": "stream:stdout:1\n",
+      "after": "stream:stdout:10\n"
+    },
+    {
+      "op": "move",
+      "kind": "cell",
+      "locator": "cells/1->cells/0"
+    },
+    {
+      "op": "add",
+      "kind": "cell",
+      "locator": "cells/3",
+      "after": "new"
+    }
+  ],
+  "notes": [],
+  "truncated": false
+}

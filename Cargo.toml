@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["crates/butler-gui/src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+license = "MIT OR Apache-2.0"
+edition = "2021"
+publish = false
+
+# Dependencies compile optimised even in debug builds: chunking and zstd are slow at opt-level 0.
+[profile.dev.package."*"]
+opt-level = 3

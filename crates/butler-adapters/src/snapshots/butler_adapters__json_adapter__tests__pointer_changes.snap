@@ -1,0 +1,47 @@
+---
+source: crates/butler-adapters/src/json_adapter.rs
+expression: cs
+---
+{
+  "schema": "butler.changeset/1",
+  "path": "",
+  "adapter": "json",
+  "adapter_version": 1,
+  "old": null,
+  "new": null,
+  "summary": {
+    "added": 2,
+    "removed": 1,
+    "modified": 1,
+    "moved": 0
+  },
+  "changes": [
+    {
+      "op": "modify",
+      "kind": "value",
+      "locator": "/a/b",
+      "before": "1",
+      "after": "2"
+    },
+    {
+      "op": "add",
+      "kind": "value",
+      "locator": "/a/c~1d/2",
+      "after": "3"
+    },
+    {
+      "op": "remove",
+      "kind": "value",
+      "locator": "/gone",
+      "before": "true"
+    },
+    {
+      "op": "add",
+      "kind": "value",
+      "locator": "/new",
+      "after": "\"x\""
+    }
+  ],
+  "notes": [],
+  "truncated": false
+}

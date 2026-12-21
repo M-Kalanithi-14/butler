@@ -1,0 +1,16 @@
+[package]
+name = "butler-gui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+butler-core = { version = "1.0.0", path = "../butler-core" }
+butler-types = { version = "1.0.0", path = "../butler-types" }
+serde = "1.0.230"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }

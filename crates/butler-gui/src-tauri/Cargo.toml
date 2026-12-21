@@ -1,0 +1,19 @@
+[package]
+name = "butler-desktop"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Own workspace: the desktop shell needs system web libraries, so it is built on its own
+# (`cargo build` here), not by `cargo build --all` at the repository root.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+butler-gui = { path = ".." }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

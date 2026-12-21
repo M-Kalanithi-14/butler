@@ -1,0 +1,39 @@
+---
+source: crates/butler-adapters/src/text.rs
+expression: cs
+---
+{
+  "schema": "butler.changeset/1",
+  "path": "",
+  "adapter": "text",
+  "adapter_version": 1,
+  "old": null,
+  "new": null,
+  "summary": {
+    "added": 0,
+    "removed": 0,
+    "modified": 1,
+    "moved": 0
+  },
+  "changes": [
+    {
+      "op": "modify",
+      "kind": "lines",
+      "locator": "line=2",
+      "before": "the PV array is 180 MW",
+      "after": "the PV array is 185 MW",
+      "inline": [
+        {
+          "op": "delete",
+          "text": "180"
+        },
+        {
+          "op": "insert",
+          "text": "185"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "truncated": false
+}

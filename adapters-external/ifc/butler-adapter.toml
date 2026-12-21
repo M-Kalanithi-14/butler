@@ -1,0 +1,8 @@
+id = "ifc"
+version = 1
+protocol = 1
+extensions = ["ifc"]
+command = ["python", "-m", "butler_ifc"]
+default_policy = "lock"
+capabilities = ["extract", "diff"]
+timeout_secs = 120

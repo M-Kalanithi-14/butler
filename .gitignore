@@ -1,0 +1,13 @@
+/target
+graphify-out/cache/
+
+/crates/butler-gui/src-tauri/target/
+/crates/butler-gui/src-tauri/gen/
+
+/site/dist/
+
+# Owner sample documents (personal, never commit)
+tests/samples/
+node_modules
+.claude/
+.impeccable/

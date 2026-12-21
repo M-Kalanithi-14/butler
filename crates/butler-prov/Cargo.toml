@@ -1,0 +1,11 @@
+[package]
+name = "butler-prov"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+butler-types = { version = "1.0.0", path = "../butler-types" }
+jiff = "1.1.1"
+serde_json = "1.0.157"

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Butler and Alfred: one version history for every file in a project</title>
+<meta name="description" content="Butler saves each version of a project folder and shows what changed in a way that fits the file type: paragraphs in a Word file, rows in a CSV, tags in a DICOM image.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/newsreader-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.75" y="5.75" width="11.5" height="11.5" rx="2"/><path d="M5.75 2.75h9.5a2 2 0 0 1 2 2v9.5"/></svg>
+      Butler
+    </a>
+    <div class="nav-links">
+      <a href="#formats">Formats</a>
+      <a href="#how">How it works</a>
+      <a href="#checked">Checked work</a>
+      <a href="#app">Alfred</a>
+      <a href="#download">Download</a>
+      <a href="#status">Status</a>
+      <a class="keep" href="docs/">Docs</a>
+    </div>
+  </nav>
+</header>
+
+<main id="main" class="wrap">
+  <div class="hero">
+    <div class="rise">
+      <h1>One version history for every file in a project</h1>
+      <p class="sub">Butler saves each version of a folder and shows what changed in a way that fits the file type: paragraphs in a Word file, rows in a CSV, tags in a DICOM image.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#download">Download</a>
+        <a class="btn btn-quiet" href="docs/">Read the docs</a>
+        
+      </div>
+      <p class="hero-meta">Release 1.0.0 · Windows installers · MIT OR Apache-2.0 · written in Rust</p>
+    </div>
+
+    <figure class="view rise d1" style="margin:0" aria-label="A Word document with tracked changes between two versions">
+      <aside class="rail" aria-label="Versions">
+        <h2>Versions</h2>
+        <ol>
+          <li aria-current="true"><span class="id">97187f94e999</span>Revise storage conditions<small>Asha · 19 Dec 2026</small></li>
+          <li><span class="id">8df04a36ac63</span>First draft of methods<small>draft-1 · sent to supervisor</small></li>
+        </ol>
+      </aside>
+      <div class="page">
+        <div class="page-head"><span>thesis.docx</span><span>changed since draft-1</span></div>
+        <h3>Methods</h3>
+        <p>Samples were stored <del>at 4 degrees for two days</del> <ins>at -20 degrees for seven days</ins>.</p>
+        <p>All measurements were repeated three times.</p>
+        <p><ins>Results are reported as mean and SD.</ins></p>
+        <p class="note">block 2 · paragraph changed &nbsp;·&nbsp; block 4 · paragraph added</p>
+        <div class="also"><b>samples.csv</b><span>row 2 added <ins>{"id":"2","mass_g":"5.1"}</ins></span></div>
+      </div>
+    </figure>
+  </div>
+
+  <section id="formats">
+    <div class="split">
+      <div>
+        <p class="eyebrow">Formats</p>
+        <h2 class="title">Changes read like the file</h2>
+        <p class="lede">Each file opens with an adapter that knows its format. A diff names paragraphs, rows and cells, not bytes. A file with no adapter is stored whole and shown as binary, so nothing is dropped.</p>
+      </div>
+      <dl class="formats" style="margin-top:0">
+        <div><dt>docx xlsx pptx</dt><dd>Paragraphs, cells and slides. A re-save in Word with no edit shows no change.</dd></div>
+        <div><dt>csv json</dt><dd>Rows and keys. A reordered CSV with one edited cell shows one change.</dd></div>
+        <div><dt>ipynb</dt><dd>Cells, matched by their ids, and merged at cell level.</dd></div>
+        <div><dt>pdf</dt><dd>Text page by page through pdftotext when it is installed. Without it, the file shows as binary.</dd></div>
+        <div><dt>images</dt><dd>Size, colour type and a perceptual hash. A re-encoded JPEG reads as the same picture, and a crop reads as a crop.</dd></div>
+        <div><dt>dicom</dt><dd>Tags, with a check that the nine identifying tags are empty before a clinical commit.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="split">
+      <div>
+        <p class="eyebrow">How it works</p>
+        <h2 class="title">Save, name, compare, go back</h2>
+        <p class="lede">The commands are short and each one has an example in its help text. The session shown comes from a real run of the 0.1.0 build, shortened by two lock warnings.</p>
+        <div class="chart">
+          <h3>Saves cost what changed</h3>
+          <p class="cap">Ten saves of a Word file that holds 750 KB of images, one word edited each time. Bytes stored.</p>
+          <div class="bars">
+            <div class="bar"><span>Whole file each time</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="v">5,069,272</span></div>
+            <div class="bar lead"><span>Butler, default chunking</span><span class="track"><span class="fill" style="width:27.4%"></span></span><span class="v">1,387,376</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="term" role="img" aria-label="Terminal session: commit, milestone, status, diff, commit and log">
+<pre><span class="p">$</span> <span class="c">butler commit -m "First draft of methods"</span>
+<span class="o">[8df04a36ac63] 2 files, 8 new objects</span>
+<span class="p">$</span> <span class="c">butler milestone draft-1 -m "sent to supervisor"</span>
+<span class="o">Milestone draft-1 at 8df04a36ac63</span>
+
+<span class="p"># edit thesis.docx and samples.csv</span>
+<span class="p">$</span> <span class="c">butler status</span>
+<span class="o">On branch main
+M  samples.csv
+M  thesis.docx</span>
+<span class="p">$</span> <span class="c">butler diff</span>
+<span class="o">modified samples.csv (csv)
+  + row=2 [row]
+      </span><span class="a">+ {"id":"2","mass_g":"5.1"}</span><span class="o">
+modified thesis.docx (docx)
+  ~ block=2 [paragraph]
+      </span><span class="m">- Samples were stored at 4 degrees for two days.</span><span class="o">
+      </span><span class="a">+ Samples were stored at -20 degrees for seven days.</span><span class="o">
+  + block=4 [paragraph]
+      </span><span class="a">+ Results are reported as mean and SD.</span>
+<span class="p">$</span> <span class="c">butler commit -m "Revise storage conditions"</span>
+<span class="o">[97187f94e999] 2 files, 7 new objects</span>
+<span class="p">$</span> <span class="c">butler log</span>
+<span class="o">97187f94e999 (HEAD -&gt; main) 2026-12-19 21:12 +0530 Asha Revise storage conditions
+8df04a36ac63 (milestone: draft-1) 2026-12-19 21:12 +0530 Asha First draft of methods</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="checked">
+    <p class="eyebrow">Checked work</p>
+    <h2 class="title">For records that others must be able to trust</h2>
+    <p class="lede">These parts matter to a lab, a thesis committee or a clinic. They are built into the same tool, not added on.</p>
+    <div class="grid3">
+      <div class="item"><span class="k">butler verify</span><h3>Signed versions</h3><p>Versions and reviews carry an ed25519 signature once you make a key. Verify rebuilds the id and checks the signature.</p></div>
+      <div class="item"><span class="k">butler review</span><h3>Reviews on a version</h3><p>Ask for a review, approve, comment or ask for changes. The log shows who approved each version.</p></div>
+      <div class="item"><span class="k">butler run</span><h3>Provenance</h3><p>Run a command and save what it made, with a record of how. Export PROV-O as JSON-LD or Turtle, or an RO-Crate for an archive.</p></div>
+      <div class="item"><span class="k">profile clinical</span><h3>Clinical profile</h3><p>A reason for each change, a de-identification check on DICOM and flagged CSV files, and a hash-chained audit log.</p></div>
+      <div class="item"><span class="k">butler push</span><h3>Folder remotes and locks</h3><p>Send versions to a plain folder, on a drive or in a cloud client. Advisory locks stop two people editing one Word file.</p></div>
+      <div class="item"><span class="k">butler export git</span><h3>Git export</h3><p>Leave with your history. Branches, tags and milestones become Git refs, and large files become LFS pointers.</p></div>
+    </div>
+  </section>
+
+  <section id="app">
+    <div class="split">
+      <div>
+        <p class="eyebrow">Alfred, the desktop app</p>
+        <h2 class="title">A window for people who avoid the terminal</h2>
+      </div>
+      <p class="lede">Butler is the engine and the command line. Alfred is its window. Open a folder and see its changes with an icon for each file type. Save a version, browse the timeline, view a diff, restore a file as a copy or in place, lock a file, push, pull and review. The text is in English, Hindi and Tamil, in a light or dark theme. Alfred calls the same engine as the command line, in the same process.</p>
+    </div>
+    <div class="shots"><figure><img src="img/welcome.png" alt="Alfred: Welcome screen" loading="lazy"><figcaption>Welcome screen</figcaption></figure><figure><img src="img/changes.png" alt="Alfred: Changes in a folder" loading="lazy"><figcaption>Changes in a folder</figcaption></figure><figure><img src="img/versions.png" alt="Alfred: Version timeline" loading="lazy"><figcaption>Version timeline</figcaption></figure><figure><img src="img/diff.png" alt="Alfred: A diff" loading="lazy"><figcaption>A diff</figcaption></figure><figure><img src="img/branches.png" alt="Alfred: Branches" loading="lazy"><figcaption>Branches</figcaption></figure><figure><img src="img/settings.png" alt="Alfred: Settings" loading="lazy"><figcaption>Settings</figcaption></figure><figure><img src="img/dark.png" alt="Alfred: Dark theme" loading="lazy"><figcaption>Dark theme</figcaption></figure></div>
+  </section>
+
+  <section id="download">
+    <p class="eyebrow">Download</p>
+    <h2 class="title">Release 1.0.0 for Windows x64</h2>
+    <p class="lede">The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first. On other systems, build from source.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64-setup.exe">Alfred installer</a>
+      <a class="btn btn-quiet" href="https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64_en-US.msi">Alfred MSI</a>
+      <a class="btn btn-quiet" href="https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/butler-1.0.0-windows-x64.exe">butler command line</a>
+      <a class="btn btn-quiet" href="https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+    </div>
+    <p class="cap"><a href="https://github.com/M-Kalanithi-14/butler/releases/tag/v1.0.0">Release notes</a> · <a href="https://github.com/M-Kalanithi-14/butler">Source on GitHub</a></p>
+  </section>
+
+  <section id="status">
+    <p class="eyebrow">Status</p>
+    <h2 class="title">Built through milestone 12, with gaps stated</h2>
+    <p class="lede">Every milestone in the specification has code and tests. The list below is what no test can show yet.</p>
+    <div class="status">
+      <div><span class="n">13</span><span class="l">milestones built, M0 to M12</span></div>
+      <div><span class="n">11</span><span class="l">crates in one workspace</span></div>
+      <div><span class="n">3</span><span class="l">interface languages</span></div>
+      <div><span class="n">1.0.0</span><span class="l">production release</span></div>
+    </div>
+    <ul class="open-list">
+      <li>The usability test of the desktop app with five students is not done.</li>
+      <li>A native speaker has not read the Hindi and Tamil text.</li>
+            <li>Alfred idles at about 400 MB, against a target of 150 MB.</li>
+      <li>The installers are not code-signed, and the binaries are for Windows only.</li>
+      <li>A new, uncommitted source does not yet show as made via a proxy.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Butler and Alfred 1.0.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span>
+    <nav aria-label="Footer"><a href="docs/">Docs</a><a href="docs/status.html">Status log</a><a href="docs/format.html">On-disk format</a><a href="https://github.com/M-Kalanithi-14/butler">GitHub</a></nav>
+  </div>
+</footer>
+</body>
+</html>

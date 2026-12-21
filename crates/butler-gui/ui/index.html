@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alfred</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+  <div class="brand"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M9 23 16 8l7 15M12 18h8" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div><h1 data-i18n="app.title">Alfred</h1><small data-i18n="app.tagline">Version control for people who work with files</small></div></div>
+  <nav aria-label="Main" id="nav">
+    <button data-view="home" data-i18n="nav.home">Folders</button>
+    <button data-view="changes" data-i18n="status.title" data-needs-repo>Changes</button>
+    <button data-view="versions" data-i18n="timeline.title" data-needs-repo>Versions</button>
+    <button data-view="branches" data-i18n="nav.branches" data-needs-repo>Branches</button>
+    <button data-view="settings" data-i18n="nav.settings">Settings</button>
+    <button data-view="about" data-i18n="nav.about">About</button>
+  </nav>
+  <label for="lang" data-i18n="lang.label">Language</label>
+  <select id="lang"></select>
+</aside>
+<div class="content">
+<div id="error" role="alert" hidden></div>
+<p id="notice" role="status"></p>
+
+<section id="v-home" data-view="home" class="view" aria-labelledby="h-home">
+  <h2 id="h-home" data-i18n="welcome.title">Welcome to Alfred</h2>
+  <p data-i18n="welcome.text">Alfred keeps every version of your documents.</p>
+  <div class="row">
+    <label for="path" data-i18n="open.path">Folder path</label>
+    <input id="path" type="text" size="40" autocomplete="off">
+    <button id="browse" data-i18n="welcome.browse">Choose folder...</button>
+  </div>
+  <div class="row">
+    <button id="open" class="primary" data-i18n="open.button">Open</button>
+    <button id="create" data-i18n="create.button">Create repository here</button>
+  </div>
+  <h3 data-i18n="welcome.recent">Recent folders</h3>
+  <ul id="recent" class="list"></ul>
+  <p id="recent-empty" class="empty" data-i18n="welcome.none">No recent folders yet.</p>
+</section>
+
+<main id="app" hidden>
+  <section data-view="changes" class="view" aria-labelledby="h-status">
+    <h2 id="h-status" data-i18n="status.title">Changes</h2>
+    <p id="clean" class="empty" data-i18n="status.clean" hidden>Nothing has changed.</p>
+    <ul id="status" class="list"></ul>
+    <div class="row">
+      <button id="save" class="primary" data-i18n="commit.button">Save a version</button>
+      <button id="push" data-i18n="sync.push">Send (push)</button>
+      <button id="pull" data-i18n="sync.pull">Get (pull)</button>
+    </div>
+  </section>
+  <section data-view="versions" class="view" aria-labelledby="h-time">
+    <h2 id="h-time" data-i18n="timeline.title">Versions</h2>
+    <p id="timeline-empty" class="empty" data-i18n="timeline.empty" hidden>No versions yet.</p>
+    <ul id="timeline" class="list"></ul>
+    <h3 data-i18n="review.title">Reviews</h3>
+    <p id="reviews-empty" class="empty" data-i18n="review.empty">No reviews yet.</p>
+    <ul id="reviews" class="list"></ul>
+    <div id="review-actions" class="row" hidden>
+      <label for="rmsg" data-i18n="review.message">Message</label>
+      <input id="rmsg" type="text">
+      <button data-verdict="request" data-i18n="review.request">Ask for review</button>
+      <button data-verdict="approve" data-i18n="review.approve">Approve</button>
+      <button data-verdict="comment" data-i18n="review.comment">Add comment</button>
+      <button data-verdict="changes" data-i18n="review.changes">Ask for changes</button>
+    </div>
+  </section>
+  <section data-view="changes versions" class="view" aria-labelledby="h-diff">
+    <h2 id="h-diff" data-i18n="diff.title">What changed</h2>
+    <p id="selected"></p>
+    <div id="file-actions" class="row" hidden>
+      <button id="copy" data-i18n="restore.copy">Save a copy of this version</button>
+      <button id="replace" data-i18n="restore.replace">Go back to this version (replace)</button>
+      <button id="lock" data-i18n="lock.button">Lock</button>
+      <button id="unlock" data-i18n="unlock.button">Unlock</button>
+    </div>
+    <p id="files-empty" class="empty" data-i18n="files.empty">Select a version to list its files.</p>
+    <ul id="files" class="list"></ul>
+    <iframe id="diff" title="File changes preview" data-i18n-title="diff.frame" sandbox=""></iframe>
+    <h3 data-i18n="history.title">History of this file</h3>
+    <p id="history-empty" class="empty" data-i18n="history.empty" hidden>No earlier versions of this file.</p>
+    <ul id="history" class="list"></ul>
+  </section>
+  <section data-view="branches" class="view" aria-labelledby="h-br">
+    <h2 id="h-br" data-i18n="branches.title">Branches</h2>
+    <p id="branches-empty" class="empty" data-i18n="branches.empty" hidden>No branches yet.</p>
+    <ul id="branches" class="list"></ul>
+    <div class="row">
+      <label for="bname" data-i18n="branches.name">New branch name</label>
+      <input id="bname" type="text" autocomplete="off">
+      <button id="bcreate" data-i18n="branches.create">Create from current version</button>
+    </div>
+  </section>
+</main>
+
+<section id="v-settings" data-view="settings" class="view" aria-labelledby="h-set">
+  <h2 id="h-set" data-i18n="settings.title">Settings</h2>
+  <div class="form">
+    <label for="theme" data-i18n="settings.theme">Theme</label>
+    <select id="theme">
+      <option value="system" data-i18n="theme.system">System</option>
+      <option value="light" data-i18n="theme.light">Light</option>
+      <option value="dark" data-i18n="theme.dark">Dark</option>
+    </select>
+    <label for="aname" data-i18n="settings.name">Author name</label>
+    <input id="aname" type="text" autocomplete="off">
+    <label for="aemail" data-i18n="settings.email">Author e-mail</label>
+    <input id="aemail" type="text" autocomplete="off">
+    <button id="ssave" class="primary" data-i18n="settings.save">Save settings</button>
+  </div>
+</section>
+
+<section id="v-about" data-view="about" class="view" aria-labelledby="h-about">
+  <h2 id="h-about" data-i18n="about.title">About</h2>
+  <p data-i18n="about.text">Alfred is the desktop app of Butler.</p>
+  <dl>
+    <dt data-i18n="about.alfred">Alfred version</dt><dd id="v-alfred"></dd>
+    <dt data-i18n="about.butler">Butler version</dt><dd id="v-butler"></dd>
+    <dt data-i18n="about.licence">Licence</dt><dd>MIT OR Apache-2.0</dd>
+    <dt data-i18n="about.link">Project page</dt><dd><a href="https://github.com/M-Kalanithi-14/butler" target="_blank" rel="noopener">github.com/M-Kalanithi-14/butler</a></dd>
+  </dl>
+</section>
+</div>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <form method="dialog" id="commit-form">
+    <h2 id="dlg-title" data-i18n="commit.button">Save a version</h2>
+    <label for="msg" data-i18n="commit.message">What changed? (message)</label>
+    <input id="msg" type="text" required>
+    <label for="reason" data-i18n="commit.reason">Reason for change (optional)</label>
+    <input id="reason" type="text">
+    <div class="row">
+      <button value="ok" class="primary" data-i18n="commit.save">Save</button>
+      <button value="cancel" formnovalidate data-i18n="commit.cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
