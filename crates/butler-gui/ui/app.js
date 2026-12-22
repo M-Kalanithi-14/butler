@@ -87,8 +87,9 @@ async function refresh() {
     let j = i;
     while (j < tl.length && tl[j].kind === 'Autosave') j++;
     if (j - i < 2) {
-      const [m, meta] = line(tl[i]);
-      row(tu, m, () => pickVersion(tl[i].id), meta, state.rev === tl[i].id);
+      const c = tl[i];
+      const [m, meta] = line(c);
+      row(tu, m, () => pickVersion(c.id), meta, state.rev === c.id);
       i++;
       continue;
     }

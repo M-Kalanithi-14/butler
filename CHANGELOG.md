@@ -1,5 +1,10 @@
 # Changelog
 
+## Alfred 1.2.1 (2026-12-22)
+
+### Fixed
+- Clicking a version in the timeline opened the version just older than it, so "Go back to this version" could restore the wrong version. Nothing was lost; every version stays in history.
+
 ## Butler 1.1.0 and Alfred 1.2.0 (2026-12-22)
 
 ### Added
