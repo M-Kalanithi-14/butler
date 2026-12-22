@@ -47,18 +47,26 @@ code,kbd,.mono{font-family:var(--mono);font-size:.875em}
 .skip{position:absolute;left:-999px}.skip:focus{left:16px;top:16px;background:var(--card);padding:8px 12px;border-radius:8px;z-index:10}
 
 /* navigation */
-.nav{display:flex;align-items:center;gap:32px;height:64px}
+.nav{display:flex;align-items:center;gap:32px;height:64px;position:relative}
 .brand{display:flex;align-items:center;gap:8px;font-weight:500;font-size:18px;text-decoration:none}
 .brand img{width:24px;height:24px}
 .nav-links{display:flex;gap:24px;margin-left:auto;font-size:14px;color:var(--text-2)}
 .nav-links a{text-decoration:none;padding:4px 0}
 .nav-links a:hover,.nav-links a[aria-current]{color:var(--text)}
-.theme{position:relative;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:none;color:var(--text-2);cursor:pointer;transition:color .15s var(--ease),border-color .15s var(--ease)}
-.theme:hover{color:var(--text);border-color:var(--line)}
-.theme svg{grid-area:1/1;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;transition:opacity .2s var(--ease),transform .2s var(--ease)}
+.theme,.menu-btn{position:relative;display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:none;color:var(--text-2);cursor:pointer;transition:color .15s var(--ease),border-color .15s var(--ease)}
+.menu-btn{display:none}
+.theme:hover,.menu-btn:hover{color:var(--text);border-color:var(--line)}
+.theme svg,.menu-btn svg{grid-area:1/1;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;transition:opacity .2s var(--ease),transform .2s var(--ease)}
 .theme .i-sun{opacity:0;transform:rotate(-45deg)}
 .theme[aria-pressed=true] .i-sun{opacity:1;transform:none}
 .theme[aria-pressed=true] .i-moon{opacity:0;transform:rotate(45deg)}
+.nav-tools{display:flex;align-items:center;gap:8px}
+.gh,.star{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;color:var(--text-2);text-decoration:none;transition:color .15s var(--ease),border-color .15s var(--ease)}
+.gh{width:36px;border:1px solid transparent;border-radius:8px}
+.star{padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;line-height:20px}
+.gh:hover,.star:hover{color:var(--text);border-color:var(--line-strong)}
+.gh svg{width:20px;height:20px;fill:currentColor}
+.star svg{width:14px;height:14px;fill:currentColor}
 .btn{display:inline-flex;align-items:center;height:48px;padding:0 20px;border-radius:10px;font:500 15px var(--sans);text-decoration:none;border:1px solid transparent;transition:background-color .15s var(--ease),border-color .15s var(--ease),transform .15s var(--ease);cursor:pointer}
 .btn:active{transform:scale(.98)}
 .btn-primary{background:var(--ink);color:var(--ink-text)}
@@ -142,15 +150,17 @@ footer nav{display:flex;gap:24px}
 /* live Alfred window: scripted by app.js, real buttons for the tabs */
 .win{--win-h:440px;margin-top:48px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);overflow:hidden;font:400 14px/20px var(--sans);color:var(--text);text-align:left}
 .win,.win *{transition:background-color .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease)}
-.win-bar{display:flex;align-items:center;gap:16px;height:40px;padding:0 16px;background:var(--raised);border-bottom:1px solid var(--line)}
+.win-bar{display:flex;align-items:center;gap:16px;box-sizing:border-box;height:40px;padding:10px 16px;background:var(--raised);border-bottom:1px solid var(--line)}
 .dots{display:flex;gap:8px}
 .dots i{width:10px;height:10px;border-radius:50%;background:var(--line-strong)}
 .win-name{font-weight:500;font-size:14px}
 .win-body{display:grid;grid-template-columns:184px minmax(0,1fr);height:var(--win-h)}
-.win-tabs{display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--raised);border-right:1px solid var(--line)}
-.wt{display:grid;gap:8px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--text-2);font:400 14px/20px var(--sans);text-align:left;cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
+.win-tabs{position:relative;display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--raised);border-right:1px solid var(--line)}
+.wt{position:relative;display:grid;gap:8px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--text-2);font:400 14px/20px var(--sans);text-align:left;cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
 .wt:hover{color:var(--text)}
-.wt[aria-current=true]{background:var(--card);color:var(--text);box-shadow:inset 0 1px 0 var(--rail-hi),0 0 0 1px var(--line)}
+.wt[aria-current=true]{color:var(--text)}
+/* one marker behind the tabs; app.js moves it with transform */
+.pill{position:absolute;left:0;top:0;border-radius:8px;background:var(--card);box-shadow:inset 0 1px 0 var(--rail-hi),0 0 0 1px var(--line);pointer-events:none}
 .prog{display:block;height:2px;border-radius:1px;background:var(--line);overflow:hidden}
 .prog i{display:block;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left center}
 .win-main{position:relative;display:flex;flex-direction:column;min-width:0;overflow:auto}
@@ -205,6 +215,8 @@ footer nav{display:flex;gap:24px}
 .who{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:auto;font-size:14px;line-height:20px;color:var(--text-2)}
 .who-name{color:var(--text);font-weight:500}
 .quote-link{font-size:14px;line-height:20px}
+.skel-line{display:block;height:16px;border-radius:6px;background:var(--raised)}
+.skel-line.s40{width:40%}
 .cap{color:var(--text-3);font-size:14px;line-height:20px;margin:16px 0 0}
 
 /* download: one primary button, the rest as quiet links in one line */
@@ -215,6 +227,15 @@ footer nav{display:flex;gap:24px}
   .rise{animation:rise .5s var(--ease) both}
   .rise.d1{animation-delay:.06s}.rise.d2{animation-delay:.12s}
   @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .pill{transition:transform .35s var(--ease),background-color .3s var(--ease)}
+  .theme.squash{animation:squash .32s var(--ease)}
+  @keyframes squash{0%{transform:scale(1)}40%{transform:scale(.9)}100%{transform:scale(1)}}
+  .quote.enter{animation:fade .25s var(--ease) both}
+  .quote.leave{opacity:0;transition:opacity .2s var(--ease)}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .nav-links{transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s}
+  /* opening makes the links focusable at once; closing keeps them visible until the fade ends */
+  .nav-links.open{transition:opacity .2s var(--ease),transform .2s var(--ease),visibility 0s}
 }
 @media (prefers-reduced-motion:reduce){
   .file{opacity:1}
@@ -248,7 +269,14 @@ footer nav{display:flex;gap:24px}
 @media (max-width:960px){
   .hero>*,.split>*,.grid3>*{min-width:0}
   .wrap{padding:0 20px}
-  .nav-links a:not(.keep){display:none}
+  .nav{gap:12px}
+  .nav-tools{margin-left:auto}
+  .menu-btn{display:grid}
+  /* the menu panel opens from the menu button's corner (top right) */
+  .nav-links{position:absolute;top:calc(100% + 8px);right:0;z-index:5;display:grid;gap:2px;min-width:200px;margin:0;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);font-size:15px;opacity:0;visibility:hidden;transform:scale(.96);transform-origin:top right}
+  .nav-links a{padding:10px 12px;border-radius:8px}
+  .nav-links a:hover{background:var(--raised)}
+  .nav-links.open{opacity:1;visibility:visible;transform:none}
   .hero{grid-template-columns:1fr;gap:40px;min-height:0;padding-top:24px}
   .hero h1{font-size:40px}
   .view{grid-template-columns:1fr}
@@ -285,3 +313,4 @@ footer nav{display:flex;gap:24px}
 .prose img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
 .prose figure{margin:24px 0;max-width:100%}
 .quote-link{display:block;margin-top:8px}
+.fb-links{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0 0;font-size:14px;line-height:20px;color:var(--text-2)}

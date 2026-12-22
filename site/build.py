@@ -29,6 +29,10 @@ THEME_BUTTON = (
     '<svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
     "</button>"
 )
+GH_LINK = "<a class=\"gh\" href=\"https://github.com/M-Kalanithi-14/butler\" aria-label=\"Source on GitHub\" title=\"Source on GitHub\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg></a>"
+STAR_LINK = "<a class=\"star\" href=\"https://github.com/M-Kalanithi-14/butler\" aria-label=\"Star on GitHub\" title=\"Star Butler on GitHub\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.4l-5.87 3.18 1.12-6.54-4.75-4.63 6.56-.95z\"/></svg>Star</a>"
+MENU_BUTTON = "<button class=\"menu-btn\" type=\"button\" aria-label=\"Menu\" aria-expanded=\"false\" aria-controls=\"site-menu\" data-menu-toggle> <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg> </button>"
+
 # Runs before first paint so the page never flashes the wrong theme.
 THEME_SCRIPT = (
     "<script>(function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}"
@@ -51,24 +55,30 @@ __THEME_SCRIPT__
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><nav class="nav" aria-label="Main">
 <a class="brand" href="../"><img src="../favicon.png" width="24" height="24" alt="">Butler</a>
-<div class="nav-links"><a href="../#formats">Formats</a><a href="../#how">How it works</a><a href="../#feedback">Feedback</a><a class="keep" href="./" aria-current="page">Guide</a></div>
-__THEME_BUTTON__
+<div class="nav-links" id="site-menu"><a href="../#formats">Formats</a><a href="../#how">How it works</a><a href="../#feedback">Feedback</a><a class="keep" href="./" aria-current="page">Guide</a></div>
+<div class="nav-tools">__GH____STAR____THEME_BUTTON____MENU__</div>
 </nav></header>
 <div class="wrap docs">
 """
 FOOT = """</div>
-<footer><div class="wrap"><span>Butler and Alfred 1.0.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a><a href="https://github.com/M-Kalanithi-14/butler">GitHub</a></nav></div></footer>
+<footer><div class="wrap"><span>Butler 1.0.0 and Alfred 1.1.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
 <script src="../app.js" defer></script>
 </body></html>
 """
 
 
-def head(title: str) -> str:
+def fill(text: str) -> str:
     return (
-        HEAD.replace("{title}", html.escape(title))
-        .replace("__THEME_SCRIPT__", THEME_SCRIPT)
+        text.replace("__THEME_SCRIPT__", THEME_SCRIPT)
+        .replace("__GH__", GH_LINK)
+        .replace("__STAR__", STAR_LINK)
         .replace("__THEME_BUTTON__", THEME_BUTTON)
+        .replace("__MENU__", MENU_BUTTON)
     )
+
+
+def head(title: str) -> str:
+    return fill(HEAD).replace("{title}", html.escape(title))
 
 
 def sidebar(current: str) -> str:
@@ -99,7 +109,7 @@ def rewrite_links(body: str) -> str:
 
 def page(name: str, title: str, body: str) -> None:
     (OUT / "docs" / name).write_text(
-        head(title) + sidebar(name) + f'<main id="main" class="prose">{body}</main>' + FOOT,
+        head(title) + sidebar(name) + f'<main id="main" class="prose">{body}</main>' + fill(FOOT),
         encoding="utf-8",
     )
 
