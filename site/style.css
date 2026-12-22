@@ -313,3 +313,4 @@ footer nav{display:flex;gap:24px}
 .prose img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
 .prose figure{margin:24px 0;max-width:100%}
 .quote-link{display:block;margin-top:8px}
+.fb-links{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0 0;font-size:14px;line-height:20px;color:var(--text-2)}

@@ -61,7 +61,7 @@ __THEME_SCRIPT__
 <div class="wrap docs">
 """
 FOOT = """</div>
-<footer><div class="wrap"><span>Butler and Alfred 1.0.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a>__GH____STAR__</nav></div></footer>
+<footer><div class="wrap"><span>Butler 1.0.0 and Alfred 1.1.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
 <script src="../app.js" defer></script>
 </body></html>
 """
