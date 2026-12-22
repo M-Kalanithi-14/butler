@@ -3,6 +3,7 @@ use std::process::Command;
 #[test]
 fn version_prints_package_version() {
     let out = Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .arg("--version")
         .output()
         .unwrap();

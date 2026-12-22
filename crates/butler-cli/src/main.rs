@@ -6,6 +6,8 @@ use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+mod update;
+
 #[derive(Parser)]
 #[command(
     name = "butler",
@@ -97,6 +99,15 @@ enum Cmd {
     Adapters {
         #[command(subcommand)]
         action: AdaptersCmd,
+    },
+    /// Check for a newer Butler and install it. Example: butler update --check
+    Update {
+        /// Only report whether a newer version exists.
+        #[arg(long)]
+        check: bool,
+        /// Install without asking.
+        #[arg(long)]
+        yes: bool,
     },
     /// Show changed files. Example: butler status
     Status {
@@ -715,6 +726,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
             v["clean"] = json!(st.is_clean());
             (v, lines.join("\n"))
         }
+        Cmd::Update { check, yes } => update::run(cli.json, *check, *yes)?,
         Cmd::Config { action } => match action {
             ConfigCmd::Get { key } => {
                 let r = repo(cli)?;
@@ -1385,7 +1397,9 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
 
 fn main() {
     let cli = Cli::parse();
-    match run(&cli) {
+    let skip_check = cli.json || matches!(cli.cmd, Cmd::Update { .. });
+    let notice = update::start_auto_check(skip_check, cli.repo.as_deref());
+    let exit_code = match run(&cli) {
         Ok((mut v, text, warnings)) => {
             if cli.json {
                 v["warnings"] = json!(warnings);
@@ -1398,6 +1412,7 @@ fn main() {
                     println!("{text}");
                 }
             }
+            None
         }
         Err(e) => {
             if cli.json {
@@ -1408,7 +1423,11 @@ fn main() {
             } else {
                 eprintln!("error: {e}");
             }
-            std::process::exit(e.exit_code());
+            Some(e.exit_code())
         }
+    };
+    update::finish_auto_check(notice);
+    if let Some(code) = exit_code {
+        std::process::exit(code);
     }
 }

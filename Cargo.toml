@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["crates/butler-gui/src-tauri"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 license = "MIT OR Apache-2.0"
 edition = "2021"
 publish = false

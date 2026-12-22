@@ -53,7 +53,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--o
 .tip{display:none;position:absolute;left:0;top:100%;margin-top:.25rem;z-index:1;width:max-content;max-width:16rem;padding:.5rem .75rem;border-radius:6px;background:var(--text);color:var(--panel);font-size:.85rem}
 .hint-wrap:hover .tip,.hint:focus+.tip{display:block}
 .hint-wrap.dismissed .tip{display:none!important}
-dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:20px 24px}
 dialog form{display:grid;gap:.5rem;min-width:22rem}
 dd{margin:0 0 .75rem}dt{color:var(--muted);font-size:.85rem}
 @media (prefers-reduced-motion:no-preference){nav button,.list li button{transition:background .12s}}
+.banner{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:0 0 .75rem;padding:.75rem 1rem;border:1px solid var(--accent);border-radius:6px;background:var(--accent-bg)}
+.banner[hidden]{display:none}
+#upd-progress{width:100%}

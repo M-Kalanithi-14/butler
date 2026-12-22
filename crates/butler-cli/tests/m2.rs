@@ -6,6 +6,7 @@ use std::time::Instant;
 
 fn butler(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(dir)
         .env(
             "BUTLER_USER_CONFIG",
@@ -195,6 +196,7 @@ fn config_set_get_list_and_unknown_key_warning() {
     // the repository value wins over the user config
     let user = t.path().join("user.toml");
     let o = Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(d)
         .env("BUTLER_USER_CONFIG", &user)
         .args(["config", "set", "user.name", "Global", "--global"])
@@ -202,6 +204,7 @@ fn config_set_get_list_and_unknown_key_warning() {
         .unwrap();
     assert!(o.status.success());
     let o = Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(d)
         .env("BUTLER_USER_CONFIG", &user)
         .args(["config", "get", "user.name"])

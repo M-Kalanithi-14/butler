@@ -26,6 +26,11 @@
 </aside>
 <div class="content">
 <div id="error" role="alert" hidden></div>
+<div id="upd-banner" class="banner" role="status" hidden>
+  <span id="upd-banner-text"></span>
+  <button id="upd-banner-install" class="primary" data-i18n="update.install">Download and install</button>
+  <button id="upd-banner-close" data-i18n="update.later">Later</button>
+</div>
 <p id="notice" role="status"></p>
 
 <section id="v-home" data-view="home" class="view" aria-labelledby="h-home">
@@ -115,6 +120,16 @@
     <label for="aemail" data-i18n="settings.email">Author e-mail</label>
     <input id="aemail" type="text" autocomplete="off">
     <button id="ssave" class="primary" data-i18n="settings.save">Save settings</button>
+  </div>
+  <h3 data-i18n="update.title">Updates</h3>
+  <div class="form">
+    <label for="autoupd" data-i18n="update.auto">Check for updates automatically</label>
+    <input id="autoupd" type="checkbox" role="switch">
+    <button id="ucheck" data-i18n="update.check">Check now</button>
+    <p id="upd-status" role="status"></p>
+    <p id="upd-notes" class="empty"></p>
+    <button id="uinstall" class="primary" hidden data-i18n="update.install">Download and install</button>
+    <progress id="upd-progress" max="100" hidden></progress>
   </div>
   <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Send feedback</a></p>
 </section>

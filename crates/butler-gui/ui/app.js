@@ -220,6 +220,50 @@ async function loadSettings() {
   const c = await call('config_get', { repo: null });
   $('aname').value = c['user.name'] || '';
   $('aemail').value = c['user.email'] || '';
+  // Unset means on (the default in SPEC-003).
+  $('autoupd').checked = (await cfgGet('update.auto_check')) !== 'false';
+}
+
+// Update check and install run in Rust (signed manifest, signed file); the UI only asks and shows progress.
+let found = null;
+const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+const availableText = (u) => state.T['update.available'].replace('{v}', u.version);
+async function checkForUpdate(quiet) {
+  if (!quiet) $('upd-status').textContent = state.T['update.checking'];
+  let u;
+  try { u = await invoke('update_check'); } catch (e) {
+    if (!quiet) $('upd-status').textContent = `${state.T['update.error']} ${e}`;
+    return;
+  }
+  found = u;
+  if (!quiet) {
+    $('upd-status').textContent = u ? availableText(u) : state.T['update.current'];
+    $('upd-notes').textContent = u?.notes || '';
+    $('uinstall').hidden = !u;
+  } else if (u) {
+    $('upd-banner-text').textContent = availableText(u);
+    $('upd-banner').hidden = false;
+  }
+}
+async function installUpdate() {
+  if (!found) return;
+  const progress = $('upd-progress');
+  const ch = new window.__TAURI__.core.Channel();
+  ch.onmessage = ([done, total]) => {
+    progress.hidden = false;
+    if (total) progress.value = Math.round((done * 100) / total); else progress.removeAttribute('value');
+  };
+  $('upd-status').textContent = state.T['update.installing'];
+  $('uinstall').disabled = $('upd-banner-install').disabled = true;
+  try {
+    // The version on screen is sent back, so the install refuses if the manifest now offers another one.
+    await invoke('update_install', { progress: ch, version: found.version });
+  } catch (e) {
+    progress.hidden = true;
+    $('upd-status').textContent = `${state.T['update.error']} ${e}`;
+  } finally {
+    $('uinstall').disabled = $('upd-banner-install').disabled = false;
+  }
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
@@ -268,5 +312,12 @@ window.addEventListener('DOMContentLoaded', async () => {
     b.onclick = guard(async () => { await call('review', { rev: state.rev, verdict: b.dataset.verdict, message: $('rmsg').value }); $('rmsg').value = ''; await showReviews(); });
   });
   await guard(loadSettings)();
+  $('ucheck').onclick = guard(() => checkForUpdate(false));
+  $('uinstall').onclick = guard(installUpdate);
+  $('upd-banner-install').onclick = guard(installUpdate);
+  $('upd-banner-close').onclick = () => { $('upd-banner').hidden = true; };
+  $('autoupd').onchange = () => saveGui('update.auto_check', String($('autoupd').checked));
+  // One quiet check per app start, only when the user has not switched it off.
+  if ((await cfgGet('update.auto_check')) !== 'false') checkForUpdate(true);
   await showView('home');
 });

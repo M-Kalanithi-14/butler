@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 /// Each device has its own user config folder, so its own signing key.
 fn butler(dir: &Path, cfg: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(dir)
         .env("BUTLER_USER_CONFIG", cfg.join("config.toml"))
         .args(args)

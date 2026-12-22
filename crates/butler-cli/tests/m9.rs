@@ -5,6 +5,7 @@ use std::time::Duration;
 
 fn cmd(dir: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_butler"));
+    c.env("CI", "1");
     c.current_dir(dir)
         .env(
             "BUTLER_USER_CONFIG",

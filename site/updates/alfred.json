@@ -1,0 +1,11 @@
+{
+  "version": "1.2.0",
+  "notes": "### Added\n- Update checks in both. Each start checks the project site for a newer version (turn off with `butler config set update.auto_check false` or in Alfred Settings). Nothing is installed without your consent.\n- `butler update` (with `--check` and `--yes`) downloads, verifies and replaces the command-line tool.\n- Alfred Settings > Updates: Check now, release notes, Download and install.\n- Every update is verified against the project's signing key before it is installed; the CLI also checks the SHA-256 and a signed version number.\n\n### Changed\n- All crates are now 1.1.0. Alfred is 1.2.0.\n- Clearer errors when an update download fails.",
+  "pub_date": "2026-12-22T09:55:19Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjJNdjlDM3JvbUdSNGF4Ti9jY1gxSzFHaG53Rm5UMHovZ1FzRTVhTVRuaWt5NTU3eTVCQklaQmk4N0JDNEJjOU9JbTlqaDZvMjdQa1FOMFIzNTk1QlFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTMzMzE5CWZpbGU6QWxmcmVkXzEuMi4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjIuMApQcVlwUU5hMmdNNktrRnBPQVZLcS8wKysxRWZaVlo0Y1kxbEF3UGR3c2NnRVFxTGozOThlT25pYkt0NmM4aUtYRDRvRXVHcFpubHFCMGR4K2NxRUlEZz09Cg==",
+      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.0/Alfred_1.2.0_x64-setup.exe"
+    }
+  }
+}

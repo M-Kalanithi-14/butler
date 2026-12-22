@@ -21,6 +21,7 @@ const KNOWN: &[&str] = &[
     "export.lfs_threshold",
     "gui.theme",
     "gui.language",
+    "update.auto_check",
 ];
 
 /// Values the desktop app accepts for its saved settings; language codes follow butler-gui i18n.
@@ -243,6 +244,7 @@ fn set_in_file(path: &Path, key: &str, value: &str) -> Result<Vec<String>> {
     let ok = match key {
         "gui.theme" => GUI_THEMES.contains(&value),
         "gui.language" => GUI_LANGUAGES.contains(&value),
+        "update.auto_check" => matches!(value, "true" | "false"),
         _ => true,
     };
     if !ok {

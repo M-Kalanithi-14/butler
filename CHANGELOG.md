@@ -1,5 +1,17 @@
 # Changelog
 
+## Butler 1.1.0 and Alfred 1.2.0 (2026-12-22)
+
+### Added
+- Update checks in both. Each start checks the project site for a newer version (turn off with `butler config set update.auto_check false` or in Alfred Settings). Nothing is installed without your consent.
+- `butler update` (with `--check` and `--yes`) downloads, verifies and replaces the command-line tool.
+- Alfred Settings > Updates: Check now, release notes, Download and install.
+- Every update is verified against the project's signing key before it is installed; the CLI also checks the SHA-256 and a signed version number.
+
+### Changed
+- All crates are now 1.1.0. Alfred is 1.2.0.
+- Clearer errors when an update download fails.
+
 ## Alfred 1.1.0 (2026-12-22)
 
 Desktop app only; the Butler command line stays at 1.0.0.

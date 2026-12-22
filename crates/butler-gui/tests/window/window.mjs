@@ -200,6 +200,24 @@ try {
     assert.equal(await page.getAttribute('html', 'data-theme'), 'oled', 'theme not restored after restart');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
   });
+  await step('updates: switch persists and Check now shows a status', async () => {
+    await nav('settings');
+    await page.uncheck('#autoupd');
+    await page.reload();
+    await page.waitForSelector('#v-home:not([hidden])');
+    await nav('settings');
+    assert.equal(await page.isChecked('#autoupd'), false, 'switch not saved');
+    await page.check('#autoupd');
+    await page.reload();
+    await page.waitForSelector('#v-home:not([hidden])');
+    await nav('settings');
+    assert.equal(await page.isChecked('#autoupd'), true, 'switch not restored');
+    // The manifest is not published yet, so this is an error or "up to date": either way a status, no crash.
+    await page.click('#ucheck');
+    await page.waitForFunction(() => { const t = document.querySelector('#upd-status').textContent; return t.length > 0 && !t.startsWith('Checking'); }, null, { timeout: 40000 });
+    assert((await page.textContent('#upd-status')).length > 0);
+    await shot('updates');
+  });
   console.log(contrastLine());
   console.log(results.map((r) => r.join('  ')).join('\n'));
   console.log(`MEMORY idle 8s: ${mem.mb} MB over ${mem.n} processes`);
@@ -213,5 +231,5 @@ try {
   try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already exited */ }
   await sleep(1000);
   rmSync(demo, { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); // WebView2 may still hold files for a moment
 }
