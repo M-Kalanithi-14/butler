@@ -1,6 +1,6 @@
 [package]
 name = "butler-desktop"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 publish = false
 license = "MIT OR Apache-2.0"
@@ -17,3 +17,4 @@ butler-gui = { path = ".." }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"

@@ -10,16 +10,22 @@ name = "butler"
 path = "src/main.rs"
 
 [dependencies]
-butler-adapters = { version = "1.0.0", path = "../butler-adapters" }
-butler-core = { version = "1.0.0", path = "../butler-core" }
-butler-types = { version = "1.0.0", path = "../butler-types" }
+base64 = "0.22"
+butler-adapters = { version = "1.1.0", path = "../butler-adapters" }
+butler-core = { version = "1.1.0", path = "../butler-core" }
+butler-types = { version = "1.1.0", path = "../butler-types" }
 clap = { version = "4.6.10", features = ["derive"] }
+minisign-verify = "0.2"
+self-replace = "1"
 serde_json = "1.0.157"
+sha2 = "0.11"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 blake3 = "1.8.9"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 jsonschema = { version = "0.66.1", default-features = false }
+minisign = "0.10"
 serde_json = "1.0.157"
 tempfile = "3.27.0"
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }

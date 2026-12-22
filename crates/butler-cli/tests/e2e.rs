@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 
 fn butler(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(dir)
         .args(args)
         .output()
@@ -267,6 +268,7 @@ fn a5_kill_before_ref_update_leaves_a_sound_repository() {
     fs::write(d.join("big.bin"), random(500_000, 3)).unwrap();
     for point in ["after_chunks", "before_ref_update"] {
         let o = Command::new(env!("CARGO_BIN_EXE_butler"))
+            .env("CI", "1")
             .current_dir(d)
             .env("BUTLER_CRASH_AT", point)
             .args(["commit", "-m", "two"])

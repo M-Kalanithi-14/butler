@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 
 fn butler(dir: &Path, user: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_butler"))
+        .env("CI", "1")
         .current_dir(dir)
         .env("BUTLER_USER_CONFIG", user)
         .args(args)

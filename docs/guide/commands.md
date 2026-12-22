@@ -917,6 +917,39 @@ error: no repository adapter 'text' in C:\demo\my-project\.butler\adapters
 
 The error means no adapter of that name is installed in this repository.
 
+## Updates
+
+### update
+
+Check for a newer Butler and install it. Butler asks before it changes anything, and it installs only a file signed by the Butler release key.
+
+| Option | What it does |
+| --- | --- |
+| `--check` | Only report whether a newer version exists. Nothing is downloaded or changed. |
+| `--yes` | Install without asking. For scripts; the signature and checksum are still checked. |
+
+```console
+butler update --check
+butler update
+```
+
+```text
+Butler 1.1.0 is available (you have 1.0.0). Run `butler update` to install it.
+```
+
+```text
+Install Butler 1.1.0? [y/N] y
+Updated Butler 1.0.0 to 1.1.0. Run `butler --version` to check.
+```
+
+Butler downloads the new `butler.exe`, checks its SHA-256 and its signature, and only then replaces the running program. If either check fails, the update is refused and the installed version stays as it is. Run `butler --version` afterwards to confirm the new version.
+
+**Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If one exists, it prints one line when the command ends: ``Butler 1.1.0 is available. Run `butler update`.`` The check waits at most 3 seconds, never delays or fails the command, and prints nothing with `--json`, when the `CI` environment variable is set, or when you run `butler update` itself.
+
+**Turn it off** with `butler config set --global update.auto_check false`. Turn it back on with `true`. It is on by default. Alfred has the same switch under **Settings**, Updates.
+
+**Privacy.** A check sends only an HTTPS request for the update manifest, a small file on the project's website. It sends no identifiers, no version history and no telemetry. A file is downloaded only when you agree to install it.
+
 ## Running commands and autosave
 
 ### run
@@ -1011,6 +1044,7 @@ butler squash-autosave --to draft-3 -m "Autosaved drafting"
 | `lock` / `unlock` / `locks` | Claim and release files |
 | `whoami` | Show your name and device |
 | `config` | Read or change settings |
+| `update` | Check for a newer Butler and install it |
 | `keys` | Make and show your signing key |
 | `verify` | Check signatures |
 | `review` | Ask for, give and list reviews |

@@ -8,13 +8,13 @@ license.workspace = true
 [dependencies]
 blake3 = "1.8.9"
 ed25519-compact = "2.2.0"
-butler-adapters = { version = "1.0.0", path = "../butler-adapters" }
-butler-chunker = { version = "1.0.0", path = "../butler-chunker" }
-butler-policy = { version = "1.0.0", path = "../butler-policy" }
-butler-prov = { version = "1.0.0", path = "../butler-prov" }
-butler-remote = { version = "1.0.0", path = "../butler-remote" }
-butler-store = { version = "1.0.0", path = "../butler-store" }
-butler-types = { version = "1.0.0", path = "../butler-types" }
+butler-adapters = { version = "1.1.0", path = "../butler-adapters" }
+butler-chunker = { version = "1.1.0", path = "../butler-chunker" }
+butler-policy = { version = "1.1.0", path = "../butler-policy" }
+butler-prov = { version = "1.1.0", path = "../butler-prov" }
+butler-remote = { version = "1.1.0", path = "../butler-remote" }
+butler-store = { version = "1.1.0", path = "../butler-store" }
+butler-types = { version = "1.1.0", path = "../butler-types" }
 globset = "0.4.22"
 jiff = "1.1.1"
 rayon = "1.12.0"

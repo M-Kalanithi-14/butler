@@ -157,6 +157,20 @@ The black (OLED) theme:
 
 ![Alfred in the black OLED theme](../img/oled.png)
 
+## Updates
+
+Alfred can look for a newer version and install it. The controls are in **Settings**, under **Updates**.
+
+| Control | What it does |
+| --- | --- |
+| **Check for updates automatically** | On by default. Each time Alfred opens, it checks once. When a newer version exists, a quiet banner at the top offers it. Close the banner to hide it; it comes back on the next start while the update is still there. Switch this off and Alfred stops checking. The same setting is used by Butler. |
+| **Check now** | Checks at once. It shows the new version and its release notes, or says that Alfred is up to date. |
+| **Download and install** | Appears when a newer version exists. Nothing is downloaded or installed until you click it. A progress bar shows the download, and Alfred restarts when the new version is in place. |
+
+Alfred installs only a file signed by the Butler release key, and it checks the file's SHA-256 checksum as well. If either check fails, nothing is installed, the installed version stays as it is, and the status line says what went wrong.
+
+A check sends only a request for a small update file on the project's website. It sends no identifiers and no usage data. The update file is downloaded only after you click **Download and install**.
+
 ## About
 
 **About** shows the version of Alfred and the version of Butler it uses. It also shows the licence, MIT OR Apache-2.0, and a link to the project page on GitHub.
