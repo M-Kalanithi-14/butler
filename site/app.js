@@ -22,7 +22,9 @@
       var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       try { localStorage.setItem('theme', next); } catch (e) { /* private mode: the choice lasts for this page only */ }
       paint(next);
+      b.classList.remove('squash'); void b.offsetWidth; b.classList.add('squash');
     });
+    b.addEventListener('animationend', function () { b.classList.remove('squash'); });
   });
   // Without a saved choice, follow the system setting as it changes.
   scheme.addEventListener('change', function (e) { if (!stored()) paint(e.matches ? 'dark' : 'light'); });
@@ -63,17 +65,64 @@
     card.appendChild(who);
     return card;
   }
+  // Two static skeleton cards hold the row while reviews.json loads.
+  function skeleton() {
+    var card = el('article', 'quote skel');
+    card.setAttribute('aria-hidden', 'true');
+    card.appendChild(el('span', 'skel-line'));
+    card.appendChild(el('span', 'skel-line'));
+    card.appendChild(el('span', 'skel-line s40'));
+    return card;
+  }
+  // Skeletons fade out, then the real cards fade in. Reduced motion swaps at once.
+  function swap(quotes, nodes) {
+    var old = [].slice.call(quotes.children);
+    var done = false;
+    function fill() {
+      if (done) return;
+      done = true;
+      quotes.textContent = '';
+      nodes.forEach(function (n) { n.classList.add('enter'); quotes.appendChild(n); });
+      quotes.removeAttribute('aria-busy');
+    }
+    if (motion.matches || !old.length) { fill(); return; }
+    old.forEach(function (n) { n.classList.add('leave'); });
+    old[0].addEventListener('transitionend', fill);
+    setTimeout(fill, 300);
+  }
   var quotes = document.getElementById('quotes');
   if (quotes) {
+    quotes.setAttribute('aria-busy', 'true');
+    quotes.appendChild(skeleton());
+    quotes.appendChild(skeleton());
     fetch('reviews.json', { cache: 'no-cache' })
       .then(function (res) { return res.ok ? res.json() : []; })
       .catch(function () { return []; })
       .then(function (items) {
         var ok = Array.isArray(items) ? items.filter(function (r) { return r && typeof r.quote === 'string' && r.quote.trim() !== ''; }) : [];
-        quotes.textContent = '';
-        if (ok.length) ok.forEach(function (r) { quotes.appendChild(reviewCard(r)); });
-        else quotes.appendChild(emptyCard());
+        swap(quotes, ok.length ? ok.map(reviewCard) : [emptyCard()]);
       });
+  }
+
+  // Menu below 960px. Escape and a click or focus outside close it; Escape returns focus to the button.
+  var menuBtn = document.querySelector('[data-menu-toggle]');
+  var menu = document.getElementById('site-menu');
+  if (menuBtn && menu) {
+    var nav = menu.parentNode;
+    var mobile = window.matchMedia('(max-width: 960px)');
+    function isOpen() { return menu.classList.contains('open'); }
+    function setMenu(open, back) {
+      menu.classList.toggle('open', open);
+      menuBtn.setAttribute('aria-expanded', String(open));
+      if (open) { var first = menu.querySelector('a'); if (first) first.focus(); }
+      else if (back) menuBtn.focus();
+    }
+    menuBtn.addEventListener('click', function () { setMenu(!isOpen()); });
+    menu.addEventListener('click', function (e) { if (e.target.closest('a')) setMenu(false); });
+    document.addEventListener('click', function (e) { if (isOpen() && !nav.contains(e.target)) setMenu(false); });
+    document.addEventListener('focusin', function (e) { if (isOpen() && !nav.contains(e.target)) setMenu(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) setMenu(false, true); });
+    mobile.addEventListener('change', function () { if (!mobile.matches) setMenu(false); });
   }
 
   // The Alfred window. One script drives it: each scene is a pure function of elapsed time,
@@ -93,6 +142,7 @@
     qa('[data-pane]').forEach(function (p) { panes[p.getAttribute('data-pane')] = p; });
     var tabs = qa('[data-tab]');
     var fills = tabs.map(function (b) { return b.querySelector('.prog i'); });
+    var pill = q('.pill'), activeTab = -1;
     var files = qa('.file');
     var listView = q('[data-view="list"]');
     var diffView = q('[data-view="diff"]');
@@ -158,17 +208,29 @@
       if (v) { if (win.getAttribute('data-theme') !== v) win.setAttribute('data-theme', v); }
       else if (win.hasAttribute('data-theme')) win.removeAttribute('data-theme');
     }
+    // The marker sits behind the active tab; it moves only when the tab changes.
+    function placePill() {
+      if (!pill || activeTab < 0) return;
+      var b = tabs[activeTab];
+      pill.style.width = b.offsetWidth + 'px';
+      pill.style.height = b.offsetHeight + 'px';
+      pill.style.transform = 'translate(' + b.offsetLeft + 'px,' + b.offsetTop + 'px)';
+    }
     function render() {
       var s = SCENES[idx];
       themeWanted = null;
       s.run(t);
       applyTheme(themeWanted);
+      var ai = -1;
       tabs.forEach(function (b, i) {
         var active = b.getAttribute('data-tab') === s.tab;
-        if (active) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+        if (active) { ai = i; b.setAttribute('aria-current', 'true'); } else b.removeAttribute('aria-current');
         fills[i].style.transform = 'scaleX(' + (active && !reduced ? clamp(t / s.dur, 0, 1) : 0).toFixed(3) + ')';
       });
+      if (ai !== activeTab) { activeTab = ai; placePill(); }
     }
+    window.addEventListener('resize', placePill);
+    if (document.fonts) document.fonts.ready.then(placePill);
     function paused() { return hover || focus || !inView || document.hidden; }
     function tick(now) {
       var dt = last ? now - last : 0;
