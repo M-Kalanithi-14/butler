@@ -278,3 +278,33 @@
     });
   });
 })();
+
+
+// guide pages: copy buttons need JavaScript, so they start hidden; Escape or a click outside closes the version list and the update box
+(function () {
+  document.querySelectorAll('.copy[hidden]').forEach(function (b) { b.hidden = false; });
+  var boxes = [].slice.call(document.querySelectorAll('.docs-top details'));
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    boxes.forEach(function (d) { if (d.open) { d.open = false; d.querySelector('summary').focus(); } });
+  });
+  document.addEventListener('click', function (e) {
+    boxes.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+  });
+})();
+
+// The version chooser keeps the #section you are reading when the other version has the same heading. Without JavaScript the plain link is used.
+(function () {
+  var links = document.querySelectorAll('.chooser li a');
+  if (!window.fetch || !location.hash) return;
+  var id = decodeURIComponent(location.hash.slice(1));
+  links.forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault();
+      var go = function (hash) { location.href = a.href + hash; };
+      fetch(a.href).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })
+        .then(function (text) { go(text.indexOf('id="' + id + '"') >= 0 ? '#' + encodeURIComponent(id) : ''); });
+    });
+  });
+})();
