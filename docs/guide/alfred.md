@@ -55,8 +55,8 @@ The buttons at the bottom:
 | Button | What it does |
 | --- | --- |
 | **Save a version** | Opens the save dialog (see the next section). |
-| **Send (push)** | Copies your versions to a remote folder, for example a backup drive. |
-| **Get (pull)** | Copies other people's versions from a remote folder into this one. |
+| **Send (push)** | Greyed out in Alfred 1.1.0. Sending versions to a remote folder from Alfred is coming in a later version; the **?** next to it says so. Until then use `butler push` in the command line. |
+| **Get (pull)** | Greyed out for the same reason. Use `butler pull` in the command line. |
 
 ### Save a version
 
@@ -144,7 +144,7 @@ If you switch while some files have changes that are not saved, Alfred asks: *So
 
 | Control | What it does |
 | --- | --- |
-| **Theme** | **System** follows Windows. **Light** and **Dark** always use that theme. |
+| **Theme** | **System** follows Windows. **Light** and **Dark** always use that theme. **Black (OLED)** uses true black, which saves power on OLED screens. Your choice and your language are remembered after a restart. |
 | **Author name** | Your name. Every version you save records it. |
 | **Author e-mail** | Your e-mail address, recorded with each version. |
 | **Save settings** | Saves the name and e-mail. Change them before you save versions. |
@@ -152,6 +152,10 @@ If you switch while some files have changes that are not saved, Alfred asks: *So
 The dark theme looks like this:
 
 ![Alfred in the dark theme](../img/dark.png)
+
+The black (OLED) theme:
+
+![Alfred in the black OLED theme](../img/oled.png)
 
 ## About
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## Alfred 1.1.0 (2026-12-22)
+
+Desktop app only; the Butler command line stays at 1.0.0.
+
+### Added
+- Black (OLED) theme.
+- Theme and language are saved in the user settings (`gui.theme`, `gui.language`) and survive a restart.
+- Line icons for file types, a status bar with repository and branch, the butler icon on the About screen.
+- A "Send feedback" link to an anonymous-or-named feedback form.
+
+### Changed
+- Push and pull are shown as coming soon: disabled, with a hint you can reach by keyboard.
+- The language selector meets WCAG AA contrast in light, dark and OLED.
+- Clearer type scale and more space inside framed controls.
+
 ## 1.0.0
 
 First production release. The command line stays `butler`; the desktop window is now named Alfred.

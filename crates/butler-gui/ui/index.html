@@ -6,6 +6,7 @@
 <title>Alfred</title>
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -51,8 +52,8 @@
     <ul id="status" class="list"></ul>
     <div class="row">
       <button id="save" class="primary" data-i18n="commit.button">Save a version</button>
-      <button id="push" data-i18n="sync.push">Send (push)</button>
-      <button id="pull" data-i18n="sync.pull">Get (pull)</button>
+      <span class="hint-wrap"><button id="push" disabled aria-disabled="true" aria-describedby="push-tip" data-i18n="sync.push">Send (push)</button><button type="button" class="hint" aria-describedby="push-tip" data-i18n-label="sync.hint" aria-label="About remote sync">?</button><span id="push-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
+      <span class="hint-wrap"><button id="pull" disabled aria-disabled="true" aria-describedby="pull-tip" data-i18n="sync.pull">Get (pull)</button><button type="button" class="hint" aria-describedby="pull-tip" data-i18n-label="sync.hint" aria-label="About remote sync">?</button><span id="pull-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
     </div>
   </section>
   <section data-view="versions" class="view" aria-labelledby="h-time">
@@ -107,6 +108,7 @@
       <option value="system" data-i18n="theme.system">System</option>
       <option value="light" data-i18n="theme.light">Light</option>
       <option value="dark" data-i18n="theme.dark">Dark</option>
+      <option value="oled" data-i18n="theme.oled">Black (OLED)</option>
     </select>
     <label for="aname" data-i18n="settings.name">Author name</label>
     <input id="aname" type="text" autocomplete="off">
@@ -114,18 +116,24 @@
     <input id="aemail" type="text" autocomplete="off">
     <button id="ssave" class="primary" data-i18n="settings.save">Save settings</button>
   </div>
+  <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Send feedback</a></p>
 </section>
 
 <section id="v-about" data-view="about" class="view" aria-labelledby="h-about">
   <h2 id="h-about" data-i18n="about.title">About</h2>
-  <p data-i18n="about.text">Alfred is the desktop app of Butler.</p>
+  <p class="row"><img src="icon.png" width="48" height="48" alt=""><span data-i18n="about.text">Alfred is the desktop app of Butler.</span></p>
   <dl>
     <dt data-i18n="about.alfred">Alfred version</dt><dd id="v-alfred"></dd>
     <dt data-i18n="about.butler">Butler version</dt><dd id="v-butler"></dd>
     <dt data-i18n="about.licence">Licence</dt><dd>MIT OR Apache-2.0</dd>
     <dt data-i18n="about.link">Project page</dt><dd><a href="https://github.com/M-Kalanithi-14/butler" target="_blank" rel="noopener">github.com/M-Kalanithi-14/butler</a></dd>
   </dl>
+  <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Send feedback</a></p>
 </section>
+<footer id="statusbar" hidden>
+  <span><span data-i18n="bar.repo">Repository</span>: <span id="bar-repo"></span></span>
+  <span><span data-i18n="bar.branch">Branch</span>: <span id="bar-branch"></span></span>
+</footer>
 </div>
 </div>
 <dialog id="dlg" aria-labelledby="dlg-title">
@@ -141,6 +149,5 @@
     </div>
   </form>
 </dialog>
-<script src="app.js"></script>
 </body>
 </html>

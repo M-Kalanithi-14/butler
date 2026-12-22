@@ -6,10 +6,36 @@ const call = (cmd, args = {}) => {
   if (!t) return Promise.reject('Open this page in the Alfred app.');
   return t.core.invoke('call', { cmd, args: { ...(state.repo ? { repo: state.repo } : {}), ...args } });
 };
+// Set to the feedback form URL once it exists; the "Send feedback" links stay hidden while empty.
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdRWFoRvF4u3Csy8uVrl1GZpuF95JDZNZMysz8Any_ON_uItg/viewform';
+const THEMES = ['system', 'light', 'dark', 'oled'];
+const LANG_CODES = ['en', 'hi', 'ta'];
+// Settings in the user config (no repository); errors are shown, not thrown.
+const cfgGet = async (key) => (await call('config_get', { key, repo: null })).value;
+const saveGui = (key, value) => call('config_set', { global: true, key, value, repo: null }).catch(fail);
 const state = { repo: '', T: {}, rev: null, file: null, pick: null, view: 'home' };
+// Runs before first paint of the body (script is deferred in <head>).
+applyTheme(localStorage.getItem('theme') || 'system');
+// Esc dismisses the "?" tooltips (WCAG 1.4.13); hovering or focusing one shows it again.
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.hint-wrap').forEach((w) => w.classList.add('dismissed')); });
+document.addEventListener('pointerover', (e) => { const w = e.target.closest('.hint-wrap'); if (w) w.classList.remove('dismissed'); });
+document.addEventListener('focusin', (e) => { const w = e.target.closest('.hint-wrap'); if (w) w.classList.remove('dismissed'); });
 const recent = () => JSON.parse(localStorage.getItem('recent') || '[]');
-const ICONS = { docx: '📄', doc: '📄', xlsx: '📊', csv: '📊', pptx: '📽️', pdf: '📕', png: '🖼️', jpg: '🖼️', jpeg: '🖼️', dcm: '🩻', txt: '📝', md: '📝', json: '🧾', ipynb: '📓' };
-const icon = (p) => ICONS[(p.split('.').pop() || '').toLowerCase()] || '📁';
+// Line icons (Lucide shapes, ISC licence); static markup only, never file content.
+const SVG = (d) => `<svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const SHAPES = {
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  text: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  table: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+};
+const KIND = { docx: 'text', doc: 'text', txt: 'text', md: 'text', pdf: 'text', xlsx: 'table', csv: 'table', png: 'image', jpg: 'image', jpeg: 'image' };
+// The diff page follows the app's colour scheme, so dark and OLED show no white block.
+const withScheme = (html) => {
+  const m = `<meta name="color-scheme" content="${getComputedStyle(document.documentElement).colorScheme}">`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + m) : m + html;
+};
+const icon = (p) => SVG(SHAPES[KIND[(p.split('.').pop() || '').toLowerCase()]] || SHAPES.file);
 const when = (t, tz) => new Date((t + tz * 60) * 1000).toISOString().replace('T', ' ').slice(0, 16);
 
 function fail(e) {
@@ -19,10 +45,11 @@ function fail(e) {
 }
 const guard = (f) => async (...a) => { $('error').hidden = true; try { await f(...a); } catch (e) { fail(e); } };
 
-function row(list, text, onclick, meta, current) {
+function row(list, text, onclick, meta, current, ico) {
   const li = document.createElement('li');
   const b = document.createElement('button');
-  b.textContent = text;
+  if (ico) b.insertAdjacentHTML('afterbegin', ico);
+  b.append(text);
   if (meta) { const m = document.createElement('span'); m.className = 'meta'; m.textContent = ' ' + meta; b.append(m); }
   if (current) b.setAttribute('aria-current', 'true');
   b.onclick = guard(onclick);
@@ -35,6 +62,7 @@ async function setLang(code) {
   document.documentElement.lang = code;
   document.querySelectorAll('[data-i18n-title]').forEach((e) => { e.title = state.T[e.dataset.i18nTitle] || e.title; });
   document.querySelectorAll('[data-i18n]').forEach((e) => { e.textContent = state.T[e.dataset.i18n] || e.textContent; });
+  document.querySelectorAll('[data-i18n-label]').forEach((e) => { e.setAttribute('aria-label', state.T[e.dataset.i18nLabel] || ''); });
   localStorage.setItem('lang', code);
   $('nav').setAttribute('aria-label', state.T['nav.label'] || 'Main');
   $('diff').srcdoc = '';
@@ -45,7 +73,7 @@ async function refresh() {
   const ul = $('status'); ul.replaceChildren();
   $('clean').hidden = !st.clean;
   const groups = [['added', 'status.added'], ['modified', 'status.modified'], ['deleted', 'status.deleted'], ['conflicted', 'status.conflicted']];
-  for (const [k, label] of groups) for (const p of st[k]) row(ul, `${icon(p)} ${p}`, () => pickFile(p, null), state.T[label], state.file === p);
+  for (const [k, label] of groups) for (const p of st[k]) row(ul, p, () => pickFile(p, null), state.T[label], state.file === p, icon(p));
   const tl = await call('timeline', { limit: 100 });
   const tu = $('timeline'); tu.replaceChildren();
   $('timeline-empty').hidden = tl.length > 0;
@@ -74,6 +102,9 @@ async function refresh() {
     li.append(b, inner); tu.append(li);
     i = j;
   }
+  const cur = (await call('branches')).find((b) => b.current);
+  $('bar-branch').textContent = cur ? cur.name : '';
+  $('bar-repo').textContent = state.repo;
   await showReviews();
 }
 
@@ -91,7 +122,7 @@ async function pickVersion(id) {
   $('selected').textContent = s.message;
   const ul = $('files'); ul.replaceChildren();
   $('files-empty').hidden = true;
-  for (const f of s.files) row(ul, `${icon(f.path)} ${f.path}`, () => pickFile(f.path, id), f.status);
+  for (const f of s.files) row(ul, f.path, () => pickFile(f.path, id), f.status, false, icon(f.path));
   $('file-actions').hidden = true;
   await showReviews();
 }
@@ -103,7 +134,7 @@ async function pickFile(path, rev) {
   $('file-actions').hidden = false;
   $('copy').hidden = $('replace').hidden = !rev;
   const d = await call('diff', rev ? { rev, path } : { path });
-  $('diff').srcdoc = d.html;
+  $('diff').srcdoc = withScheme(d.html);
   const ul = $('history'); ul.replaceChildren();
   const hist = await call('history', { path });
   $('history-empty').hidden = hist.length > 0;
@@ -121,7 +152,7 @@ async function open(path) {
   await call('open', { repo: path });
   state.repo = path;
   localStorage.setItem('recent', JSON.stringify([path, ...recent().filter((p) => p !== path)].slice(0, 8)));
-  $('app').hidden = false;
+  $('app').hidden = $('statusbar').hidden = false;
   await refresh();
   showView('changes');
 }
@@ -181,7 +212,7 @@ async function showView(v) {
 }
 
 function applyTheme(t) {
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  if (t === 'light' || t === 'dark' || t === 'oled') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
   localStorage.setItem('theme', t);
 }
 
@@ -194,15 +225,21 @@ async function loadSettings() {
 window.addEventListener('DOMContentLoaded', async () => {
   const sel = $('lang');
   const t = window.__TAURI__;
-  applyTheme(localStorage.getItem('theme') || 'system');
   $('theme').value = localStorage.getItem('theme') || 'system';
   if (!t) { fail('Open this page in the Alfred app.'); return; }
   for (const l of await t.core.invoke('call', { cmd: 'languages', args: {} })) sel.add(new Option(l.name, l.code));
   sel.value = localStorage.getItem('lang') || 'en';
-  sel.onchange = () => setLang(sel.value);
+  sel.onchange = () => { setLang(sel.value); saveGui('gui.language', sel.value); };
   await setLang(sel.value);
+  // The user config is the durable copy (WebView2 may not flush localStorage); localStorage gave the first paint.
+  const savedTheme = await cfgGet('gui.theme');
+  if (THEMES.includes(savedTheme)) { applyTheme(savedTheme); $('theme').value = savedTheme; }
+  const savedLang = await cfgGet('gui.language');
+  if (savedLang && savedLang !== sel.value && LANG_CODES.includes(savedLang)) { sel.value = savedLang; await setLang(savedLang); }
   const v = await call('version');
-  $('v-alfred').textContent = $('v-butler').textContent = v.version;
+  $('v-alfred').textContent = await t.core.invoke('alfred_version');
+  $('v-butler').textContent = v.version;
+  document.querySelectorAll('.feedback').forEach((a) => { a.href = FEEDBACK_URL; a.hidden = !FEEDBACK_URL; });
   document.querySelectorAll('#nav button').forEach((b) => { b.onclick = guard(() => showView(b.dataset.view)); });
   $('browse').onclick = guard(async () => {
     const p = await t.dialog.open({ directory: true });
@@ -210,7 +247,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
   $('open').onclick = guard(() => open($('path').value.trim()));
   $('create').onclick = guard(async () => { const p = $('path').value.trim(); await call('init', { repo: p }); await open(p); });
-  $('theme').onchange = () => applyTheme($('theme').value);
+  $('theme').onchange = () => { applyTheme($('theme').value); saveGui('gui.theme', $('theme').value); };
   $('ssave').onclick = guard(async () => {
     await call('config_set', { global: true, key: 'user.name', value: $('aname').value });
     await call('config_set', { global: true, key: 'user.email', value: $('aemail').value });
@@ -223,8 +260,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     await call('commit', { message: $('msg').value, reason: $('reason').value });
     $('msg').value = ''; $('reason').value = ''; await refresh();
   });
-  $('push').onclick = guard(async () => { await call('push'); await refresh(); });
-  $('pull').onclick = guard(async () => { await call('pull'); await refresh(); });
   $('copy').onclick = guard(() => restore('copy'));
   $('replace').onclick = guard(() => restore('replace'));
   $('lock').onclick = guard(async () => { await call('lock', { path: state.file }); });

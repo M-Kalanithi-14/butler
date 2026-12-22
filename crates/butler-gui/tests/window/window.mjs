@@ -21,10 +21,12 @@ mkdirSync(demo, { recursive: true });
 writeFileSync(path.join(demo, 'notes.md'), '# Demo project\n\nFirst draft of the notes.\n');
 writeFileSync(path.join(demo, 'budget.csv'), 'item,cost\npaper,10\nink,25\n');
 
-const app = spawn(exe, [], {
+// Same WebView2 profile on every launch, so localStorage (theme, recents) survives a restart.
+const launch = () => spawn(exe, [], {
   stdio: 'ignore',
   env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', WEBVIEW2_USER_DATA_FOLDER: profile, BUTLER_USER_CONFIG: userCfg },
 });
+let app = launch();
 const results = [];
 const step = async (name, f) => {
   try { await f(); results.push([name, 'PASS']); } catch (e) { results.push([name, 'FAIL ' + String(e.message).split('\n')[0]]); throw e; }
@@ -38,10 +40,10 @@ function memoryMB() {
 }
 
 let browser;
-try {
-  await sleep(8000);
-  const mem = memoryMB();
-  let page;
+let page;
+const contrastRows = [];
+const contrastLine = () => 'CONTRAST ' + contrastRows.map(([t, c]) => `${t} label ${c.label.toFixed(2)} select ${c.select.toFixed(2)} border ${c.border.toFixed(2)}`).join(' | ');
+async function connect() {
   for (let i = 0; i < 20 && !page; i++) {
     try {
       browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
@@ -50,6 +52,29 @@ try {
   }
   assert(page, 'no window page over CDP');
   await page.setViewportSize({ width: 1100, height: 720 });
+}
+// Relative luminance and WCAG contrast from computed rgb() / rgba() strings.
+function rgba(s) { const m = s.match(/[\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; }
+function over(fg, bg) { return { r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 }; }
+function lum(c) { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); }
+function contrast(fg, bg) { const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }
+async function languageBar() {
+  const s = await page.evaluate(() => {
+    const cs = (sel) => getComputedStyle(document.querySelector(sel));
+    return { side: cs('.side').backgroundColor, label: cs('label[for=lang]').color, select: cs('#lang').color, border: cs('#lang').borderTopColor, selectBg: cs('#lang').backgroundColor };
+  });
+  const bg = rgba(s.side);
+  return {
+    label: contrast(over(rgba(s.label), bg), bg),
+    select: contrast(over(rgba(s.select), over(rgba(s.selectBg), bg)), over(rgba(s.selectBg), bg)),
+    border: contrast(over(rgba(s.border), bg), bg),
+  };
+}
+
+try {
+  await sleep(8000);
+  const mem = memoryMB();
+  await connect();
   const shot = (n) => page.screenshot({ path: path.join(img, n + '.png') });
   const nav = (v) => page.click(`#nav button[data-view="${v}"]`);
 
@@ -131,15 +156,61 @@ try {
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await shot('dark');
   });
+  await step('sync buttons disabled', async () => {
+    await nav('changes');
+    for (const id of ['push', 'pull']) {
+      assert(await page.isDisabled(`#${id}`), `${id} enabled`);
+      assert.equal(await page.getAttribute(`#${id}`, 'aria-disabled'), 'true');
+    }
+  });
+  await step('sync hint shows and Escape hides it', async () => {
+    await page.focus('.hint-wrap:has(#push) .hint');
+    await page.waitForSelector('#push-tip', { state: 'visible' });
+    await shot('sync-soon');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#push-tip', { state: 'hidden' });
+  });
+  for (const t of ['light', 'dark']) {
+    await step(`language bar contrast ${t}`, async () => {
+      await nav('settings');
+      await page.selectOption('#theme', t);
+      const c = await languageBar();
+      contrastRows.push([t, c]);
+      assert(c.label >= 4.5 && c.select >= 4.5, `text contrast ${JSON.stringify(c)}`);
+      assert(c.border >= 3, `border contrast ${JSON.stringify(c)}`);
+    });
+  }
+  await step('OLED theme persists after restart', async () => {
+    await nav('settings');
+    await page.selectOption('#theme', 'oled');
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'oled');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+    await shot('oled');
+    const c = await languageBar();
+    contrastRows.push(['oled', c]);
+    assert(c.label >= 4.5 && c.select >= 4.5, `text contrast ${JSON.stringify(c)}`);
+    assert(c.border >= 3, `border contrast ${JSON.stringify(c)}`);
+    await sleep(3000);
+    browser = undefined; page = undefined;
+    try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already exited */ }
+    await sleep(2000);
+    app = launch();
+    await sleep(8000);
+    await connect();
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'oled', 'theme not restored after restart');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+  });
+  console.log(contrastLine());
   console.log(results.map((r) => r.join('  ')).join('\n'));
   console.log(`MEMORY idle 8s: ${mem.mb} MB over ${mem.n} processes`);
 } catch (e) {
   console.log(results.map((r) => r.join('  ')).join('\n'));
+  console.log(contrastLine());
   console.error(e);
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});
-  execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' });
+  try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { /* already exited */ }
   await sleep(1000);
   rmSync(demo, { recursive: true, force: true });
   rmSync(profile, { recursive: true, force: true });
