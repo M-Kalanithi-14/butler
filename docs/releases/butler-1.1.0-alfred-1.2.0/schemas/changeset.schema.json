@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler.changeset/1",
+  "type": "object",
+  "required": ["schema", "path", "adapter", "adapter_version", "old", "new", "summary", "changes", "notes", "truncated"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "butler.changeset/1" },
+    "path": { "type": "string" },
+    "adapter": { "type": "string" },
+    "adapter_version": { "type": "integer", "minimum": 0 },
+    "old": { "type": ["string", "null"] },
+    "new": { "type": ["string", "null"] },
+    "summary": {
+      "type": "object",
+      "required": ["added", "removed", "modified", "moved"],
+      "additionalProperties": false,
+      "properties": {
+        "added": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 },
+        "modified": { "type": "integer", "minimum": 0 },
+        "moved": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["op", "kind", "locator"],
+        "additionalProperties": false,
+        "properties": {
+          "op": { "enum": ["add", "remove", "modify", "move"] },
+          "kind": { "type": "string" },
+          "locator": { "type": "string" },
+          "label": { "type": "string" },
+          "before": { "type": "string" },
+          "after": { "type": "string" },
+          "inline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["op", "text"],
+              "additionalProperties": false,
+              "properties": { "op": { "enum": ["insert", "delete"] }, "text": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "truncated": { "type": "boolean" },
+    "via_proxy": { "type": "array", "items": { "$ref": "#" } }
+  }
+}

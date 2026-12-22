@@ -1,0 +1,38 @@
+{
+  "winget": false,
+  "releases": [
+    {
+      "slug": "butler-1.1.0-alfred-1.2.1",
+      "butler": "1.1.0",
+      "alfred": "1.2.1",
+      "date": "2026-12-22",
+      "tags": { "butler": "v1.1.0", "alfred": "alfred-v1.2.1" },
+      "changes": "Alfred only: clicking a version in the timeline now opens that version, not the one just older than it. Butler stays at 1.1.0.",
+      "latest": true
+    },
+    {
+      "slug": "butler-1.1.0-alfred-1.2.0",
+      "butler": "1.1.0",
+      "alfred": "1.2.0",
+      "date": "2026-12-22",
+      "tags": { "butler": "v1.1.0", "alfred": "alfred-v1.2.0" },
+      "changes": "Update checks in both. The new butler update command and Alfred's Settings, Updates install only files signed by the Butler release key."
+    },
+    {
+      "slug": "butler-1.0.0-alfred-1.1.0",
+      "butler": "1.0.0",
+      "alfred": "1.1.0",
+      "date": "2026-12-22",
+      "tags": { "butler": "v1.0.0", "alfred": "alfred-v1.1.0" },
+      "changes": "Alfred only: a black (OLED) theme, theme and language remembered after a restart, file-type icons, a status bar and a feedback link. Push and pull are shown as coming soon. Butler stays at 1.0.0."
+    },
+    {
+      "slug": "butler-1.0.0-alfred-1.0.0",
+      "butler": "1.0.0",
+      "alfred": "1.0.0",
+      "date": "2026-12-21",
+      "tags": { "butler": "v1.0.0", "alfred": "v1.0.0" },
+      "changes": "The first production release: the butler command line and Alfred, the desktop window, with light and dark themes and Windows installers."
+    }
+  ]
+}
