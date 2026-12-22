@@ -123,6 +123,18 @@ try {
     await page.waitForSelector('#timeline li:has-text("Revise the notes")');
   });
   await step('versions screen', async () => { await shot('versions'); });
+  await step('timeline click selects the version clicked', async () => {
+    // Newest is the first row, oldest the last; main has exactly these two versions here.
+    const rows = page.locator('#timeline > li > button');
+    const n = await rows.count();
+    assert.equal(n, 2, `expected 2 versions, got ${n}`);
+    await rows.nth(0).click();
+    await sleep(800);
+    assert.equal(await page.textContent('#selected'), 'Revise the notes', 'newest click selected the wrong version');
+    await rows.nth(n - 1).click();
+    await sleep(800);
+    assert.equal(await page.textContent('#selected'), 'First version', 'oldest click selected the wrong version');
+  });
   await step('create + switch branch', async () => {
     await nav('branches');
     await page.fill('#bname', 'experiment');
