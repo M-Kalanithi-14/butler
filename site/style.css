@@ -150,7 +150,7 @@ footer nav{display:flex;gap:24px}
 /* live Alfred window: scripted by app.js, real buttons for the tabs */
 .win{--win-h:440px;margin-top:48px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);overflow:hidden;font:400 14px/20px var(--sans);color:var(--text);text-align:left}
 .win,.win *{transition:background-color .3s var(--ease),border-color .3s var(--ease),color .3s var(--ease)}
-.win-bar{display:flex;align-items:center;gap:16px;height:40px;padding:0 16px;background:var(--raised);border-bottom:1px solid var(--line)}
+.win-bar{display:flex;align-items:center;gap:16px;box-sizing:border-box;height:40px;padding:10px 16px;background:var(--raised);border-bottom:1px solid var(--line)}
 .dots{display:flex;gap:8px}
 .dots i{width:10px;height:10px;border-radius:50%;background:var(--line-strong)}
 .win-name{font-weight:500;font-size:14px}
