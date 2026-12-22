@@ -61,7 +61,7 @@ __THEME_SCRIPT__
 <div class="wrap docs">
 """
 FOOT = """</div>
-<footer><div class="wrap"><span>Butler 1.0.0 and Alfred 1.1.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
+<footer><div class="wrap"><span>Butler 1.1.0 and Alfred 1.2.0 · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="../">Home</a><a href="./">Guide</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
 <script src="../app.js" defer></script>
 </body></html>
 """
@@ -122,6 +122,7 @@ def main() -> None:
     for f in ("index.html", "style.css", "favicon.png", "apple-touch-icon.png", "app.js", "reviews.json"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
+    shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
     shutil.copytree(ROOT / "docs" / "img", OUT / "docs" / "img")  # embedded by the guide only
     for f in (ROOT / "docs" / "schemas").glob("*.json"):
         shutil.copy(f, OUT / "docs" / "schemas" / f.name)
