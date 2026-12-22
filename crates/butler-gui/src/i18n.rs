@@ -38,6 +38,8 @@ const EN: &[(&str, &str)] = &[
     ("lock.locked", "Locked by"),
     ("sync.push", "Send (push)"),
     ("sync.pull", "Get (pull)"),
+    ("sync.soon", "Remote sync is coming in a later version."),
+    ("sync.hint", "About remote sync"),
     ("review.title", "Reviews"),
     ("review.request", "Ask for review"),
     ("review.approve", "Approve"),
@@ -79,6 +81,7 @@ const EN: &[(&str, &str)] = &[
     ("theme.system", "System"),
     ("theme.light", "Light"),
     ("theme.dark", "Dark"),
+    ("theme.oled", "Black (OLED)"),
     ("settings.name", "Author name"),
     ("settings.email", "Author e-mail"),
     ("settings.save", "Save settings"),
@@ -89,6 +92,9 @@ const EN: &[(&str, &str)] = &[
     ("about.licence", "Licence"),
     ("about.link", "Project page"),
     ("about.text", "Alfred is the desktop app of Butler, the version control for files that are not code."),
+    ("feedback.link", "Send feedback"),
+    ("bar.repo", "Repository"),
+    ("bar.branch", "Branch"),
 ];
 
 const HI: &[(&str, &str)] = &[
@@ -125,6 +131,8 @@ const HI: &[(&str, &str)] = &[
     ("lock.locked", "लॉक किया है:"),
     ("sync.push", "भेजें (push)"),
     ("sync.pull", "लाएँ (pull)"),
+    ("sync.soon", "रिमोट सिंक एक आगामी संस्करण में आएगा।"),
+    ("sync.hint", "रिमोट सिंक के बारे में"),
     ("review.title", "समीक्षाएँ"),
     ("review.request", "समीक्षा माँगें"),
     ("review.approve", "स्वीकृत करें"),
@@ -166,6 +174,7 @@ const HI: &[(&str, &str)] = &[
     ("theme.system", "सिस्टम"),
     ("theme.light", "हल्का"),
     ("theme.dark", "गहरा"),
+    ("theme.oled", "काला (OLED)"),
     ("settings.name", "लेखक का नाम"),
     ("settings.email", "लेखक का ई-मेल"),
     ("settings.save", "सेटिंग सहेजें"),
@@ -176,6 +185,9 @@ const HI: &[(&str, &str)] = &[
     ("about.licence", "लाइसेंस"),
     ("about.link", "परियोजना पृष्ठ"),
     ("about.text", "Alfred, Butler का डेस्कटॉप ऐप है, जो कोड के अलावा अन्य फ़ाइलों के लिए संस्करण नियंत्रण है।"),
+    ("feedback.link", "प्रतिक्रिया भेजें"),
+    ("bar.repo", "रिपॉज़िटरी"),
+    ("bar.branch", "शाखा"),
 ];
 
 const TA: &[(&str, &str)] = &[
@@ -212,6 +224,8 @@ const TA: &[(&str, &str)] = &[
     ("lock.locked", "பூட்டியவர்:"),
     ("sync.push", "அனுப்பு (push)"),
     ("sync.pull", "பெறு (pull)"),
+    ("sync.soon", "தொலைநிலை ஒத்திசைவு ஒரு வரவிருக்கும் பதிப்பில் வரும்."),
+    ("sync.hint", "தொலைநிலை ஒத்திசைவு பற்றி"),
     ("review.title", "மதிப்பாய்வுகள்"),
     ("review.request", "மதிப்பாய்வு கோரு"),
     ("review.approve", "ஒப்புதல் அளி"),
@@ -253,6 +267,7 @@ const TA: &[(&str, &str)] = &[
     ("theme.system", "கணினி"),
     ("theme.light", "வெளிர்"),
     ("theme.dark", "இருள்"),
+    ("theme.oled", "கருப்பு (OLED)"),
     ("settings.name", "ஆசிரியர் பெயர்"),
     ("settings.email", "ஆசிரியர் மின்னஞ்சல்"),
     ("settings.save", "அமைப்புகளைச் சேமி"),
@@ -263,6 +278,9 @@ const TA: &[(&str, &str)] = &[
     ("about.licence", "உரிமம்"),
     ("about.link", "திட்டப் பக்கம்"),
     ("about.text", "Alfred என்பது Butler-இன் டெஸ்க்டாப் செயலி; குறியீடு அல்லாத கோப்புகளுக்கான பதிப்புக் கட்டுப்பாடு."),
+    ("feedback.link", "கருத்து அனுப்பு"),
+    ("bar.repo", "களஞ்சியம்"),
+    ("bar.branch", "கிளை"),
 ];
 
 /// All texts of one language; unknown codes give English.

@@ -284,3 +284,4 @@ footer nav{display:flex;gap:24px}
 /* images in docs never wider than the screen */
 .prose img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
 .prose figure{margin:24px 0;max-width:100%}
+.quote-link{display:block;margin-top:8px}

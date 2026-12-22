@@ -19,7 +19,13 @@ const KNOWN: &[&str] = &[
     "locks.confirm_wait_secs",
     "clinical.deid_columns",
     "export.lfs_threshold",
+    "gui.theme",
+    "gui.language",
 ];
+
+/// Values the desktop app accepts for its saved settings; language codes follow butler-gui i18n.
+const GUI_THEMES: &[&str] = &["system", "light", "dark", "oled"];
+const GUI_LANGUAGES: &[&str] = &["en", "hi", "ta"];
 
 /// User-level config file. `BUTLER_USER_CONFIG` overrides the location.
 pub fn user_config_path() -> Option<PathBuf> {
@@ -233,6 +239,14 @@ fn set_in_file(path: &Path, key: &str, value: &str) -> Result<Vec<String>> {
         return Err(Error::User(format!(
             "'{key}' is not a config key; use section.name, for example user.name"
         )));
+    }
+    let ok = match key {
+        "gui.theme" => GUI_THEMES.contains(&value),
+        "gui.language" => GUI_LANGUAGES.contains(&value),
+        _ => true,
+    };
+    if !ok {
+        return Err(Error::User(format!("'{value}' is not allowed for {key}")));
     }
     let mut warns = vec![];
     if !KNOWN.contains(&key)

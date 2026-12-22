@@ -142,6 +142,47 @@ fn branches_switch_merge_config_version() {
     );
 }
 
+#[test]
+fn gui_theme_and_language_saved_in_user_config() {
+    let _g = USER_CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let t = tempfile::tempdir().unwrap();
+    std::env::set_var("BUTLER_USER_CONFIG", t.path().join("u.toml"));
+    let w = call(
+        "config_set",
+        &json!({"global": true, "key": "gui.theme", "value": "oled"}),
+    )
+    .unwrap();
+    assert!(w["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(
+        call("config_get", &json!({"key": "gui.theme"})).unwrap()["value"],
+        "oled"
+    );
+    call(
+        "config_set",
+        &json!({"global": true, "key": "gui.language", "value": "ta"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call("config_get", &json!({"key": "gui.language"})).unwrap()["value"],
+        "ta"
+    );
+    // invalid values are refused and the saved value stays
+    assert!(call(
+        "config_set",
+        &json!({"global": true, "key": "gui.theme", "value": "neon"})
+    )
+    .is_err());
+    assert!(call(
+        "config_set",
+        &json!({"global": true, "key": "gui.language", "value": "fr"})
+    )
+    .is_err());
+    assert_eq!(
+        call("config_get", &json!({"key": "gui.theme"})).unwrap()["value"],
+        "oled"
+    );
+}
+
 // The process-wide variable is set under this lock; every test that reads the user config takes it too.
 static USER_CONFIG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

@@ -5,6 +5,7 @@
   var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   var scheme = window.matchMedia('(prefers-color-scheme: dark)');
   var ISSUE = 'https://github.com/M-Kalanithi-14/butler/issues/new?template=feedback.yml';
+  var FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdRWFoRvF4u3Csy8uVrl1GZpuF95JDZNZMysz8Any_ON_uItg/viewform';
 
   // Theme. The inline script in <head> sets data-theme before first paint; this keeps the buttons in step.
   var toggles = [].slice.call(document.querySelectorAll('[data-theme-toggle]'));
@@ -36,9 +37,12 @@
   function emptyCard() {
     var card = el('article', 'quote');
     card.appendChild(el('p', '', 'No reviews yet. Used Butler or Alfred on real work? Tell us what worked and what did not.'));
-    var a = el('a', 'quote-link', 'Leave feedback on GitHub');
-    a.href = ISSUE;
+    var a = el('a', 'quote-link', 'Send feedback, anonymously if you like');
+    a.href = FORM; a.rel = 'noopener';
     card.appendChild(a);
+    var g = el('a', 'quote-link', 'Or open a GitHub issue');
+    g.href = ISSUE;
+    card.appendChild(g);
     return card;
   }
   function reviewCard(r) {
