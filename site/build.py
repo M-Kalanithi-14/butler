@@ -30,6 +30,12 @@ file:line.
 
   ![Caption text](../img/shot.png)       an image alone in its paragraph becomes a framed figure; the
   ![Alt text](../img/shot.png "Caption") title (or else the alt text) is the caption; click to enlarge
+                                         With img/shot.dark.png next to img/shot.png, the page theme picks the file
+                                         (same size; the build stops if the sizes differ or shot.png is missing).
+
+  <!-- on-dark-page: ../img/other.png | Caption on a dark page -->
+  ![Caption](../img/shot.png)            the next figure shows other.png with that caption on a dark page. GitHub
+                                         ignores the comment and shows shot.png. Used for "the two other themes".
 
   ```console               a command block: label "What you type" and a Copy button
   ```text                  an output block: label "What you see", no Copy button
@@ -470,9 +476,9 @@ def rewrite_links(body: str, present: set) -> str:
 
 # ---- Markdown extensions (syntax: see the top of this file) ---------------------------------
 
-MARKER = re.compile(r"^<!--\s*(steps|tabs|/tabs|tab:\s*(.*?))\s*-->$")
-MARKER_WORDS = ("steps", "tabs", "tab", "/tabs", "/steps")
-COMMENT = re.compile(r"^<!--\s*(/?[A-Za-z]+):?")
+MARKER = re.compile(r"^<!--\s*(steps|tabs|/tabs|tab:\s*(.*?)|on-dark-page:\s*(.*?))\s*-->$")
+MARKER_WORDS = ("steps", "tabs", "tab", "/tabs", "/steps", "on-dark-page")
+COMMENT = re.compile(r"^<!--\s*(/?[A-Za-z-]+):?")
 
 
 def near_marker(s: str) -> bool:
@@ -528,6 +534,12 @@ def check_markers(text: str, name: str) -> None:
             if parts == 0:
                 bad(i, "tabs without any <!-- tab: ... --> part")
             tabs_at = 0
+        elif kind.startswith("on-dark-page:"):
+            if not re.fullmatch(r"\S+\.png \| \S.*", (mk.group(3) or "").strip()):
+                bad(i, "write <!-- on-dark-page: ../img/file.png | Caption -->")
+            nxt = next((x for x in lines[i:] if x.strip()), "")
+            if not re.fullmatch(r"!\[[^\]]*\]\([^)]*\)", nxt.strip()):
+                bad(i, "<!-- on-dark-page: ... --> must be followed by an image alone in its paragraph")
         else:
             lab = (mk.group(2) or "").strip()
             if not tabs_at:
@@ -545,6 +557,14 @@ def check_markers(text: str, name: str) -> None:
 def png_size(path: Path):
     head = path.read_bytes()[:24] if path.is_file() else b""
     return struct.unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def check_theme_pictures(imgdir: Path) -> None:
+    """Every x.dark.png needs an x.png of the same size, so a theme swap changes only the colours."""
+    for d in sorted(imgdir.glob("*.dark.png")):
+        light = d.with_name(d.name[: -len(".dark.png")] + ".png")
+        if png_size(d) is None or png_size(d) != png_size(light):
+            fail(f"{d}: not a PNG, or {light.name} is missing or has another size")
 
 
 def attr(tag: str, name: str) -> str:
@@ -620,22 +640,40 @@ def extend(body: str, imgdir: Path, stash: list = ()) -> str:
 
     body = re.sub(r"<blockquote>(\s*<p><strong>(?:Tip|Note|Careful):</strong>.*?)</blockquote>", quote, body, flags=re.S)
 
-    # an image alone in its paragraph: a framed figure that opens larger
+    # an image alone in its paragraph: a framed figure that opens larger.
+    # With a dark file (x.dark.png), or an on-dark-page marker, the figure holds two links; the page theme shows one (guide.css).
     def figure(m: re.Match) -> str:
-        tag = m.group(1)
+        other, other_cap, tag = m.group(1), m.group(2), m.group(3)
         src, alt, title = attr(tag, "src"), attr(tag, "alt"), attr(tag, "title")
         cap = title or alt
         size = png_size(imgdir / Path(src).name) if src.startswith("img/") else None
         dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
         shown_alt = alt if title else ""  # the caption already says it; do not read it twice
-        link_name = f' aria-label="Enlarge: {cap}"' if cap else ""
-        capt = f"<figcaption>{cap}</figcaption>" if cap else ""
-        return (
-            f'<figure class="shot"><a class="shot-link" href="{src}"{link_name}>'
-            f'<img src="{src}" alt="{shown_alt}"{dims} loading="lazy" decoding="async"></a>{capt}</figure>'
-        )
+        dark, dark_cap = None, cap
+        if other:
+            dark, dark_cap = other.strip().replace("../img/", "img/"), html.escape(other_cap.strip())
+        elif src.endswith(".png") and (imgdir / (Path(src).stem + ".dark.png")).is_file():
+            dark = src[:-4] + ".dark.png"
 
-    body = re.sub(r"<p>(<img [^>]*>)</p>", figure, body)
+        def link(href: str, c: str, a: str, cls: str = "") -> str:
+            name = f' aria-label="Enlarge: {c}"' if c else ""
+            return (f'<a class="shot-link{cls}" href="{href}"{name}>'
+                    f'<img src="{href}" alt="{a}"{dims} loading="lazy" decoding="async"></a>')
+
+        if not dark:
+            capt = f"<figcaption>{cap}</figcaption>" if cap else ""
+            return f'<figure class="shot">{link(src, cap, shown_alt)}{capt}</figure>'
+        dsize = png_size(imgdir / Path(dark).name)
+        if size is None or dsize != size:
+            fail(f"picture {dark} is missing or not the same size as {src} (a swap must not move the page)")
+        dalt = dark_cap if title else ""
+        if dark_cap == cap:
+            capt = f"<figcaption>{cap}</figcaption>" if cap else ""
+        else:
+            capt = f'<figcaption><span class="tl">{cap}</span><span class="td">{dark_cap}</span></figcaption>'
+        return f'<figure class="shot">{link(src, cap, shown_alt, " tl")}{link(dark, dark_cap, dalt, " td")}{capt}</figure>'
+
+    body = re.sub(r"(?:<!-- on-dark-page: (\S+) \| (.*?) -->\s*)?<p>(<img [^>]*>)</p>", figure, body)
 
     # code blocks, inline code, tables
     def block_html(lang: str, code: str) -> str:
@@ -725,6 +763,7 @@ def redirect_html(old: str, new: str, up: str) -> str:
 def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str, ws: list) -> None:
     up = "../" if here == "" else "../../"
     outdir.mkdir(parents=True, exist_ok=True)
+    check_theme_pictures(RELEASES / rel["slug"] / "img")
     shutil.copytree(RELEASES / rel["slug"] / "img", outdir / "img")
     shutil.copytree(RELEASES / rel["slug"] / "schemas", outdir / "schemas")
     md = markdown.Markdown(
@@ -860,6 +899,37 @@ def selftest() -> None:
         except Fail:
             continue
         raise AssertionError("a wrong warnings.json was accepted")
+    t = Path(".")
+    one = markdown.markdown("<!-- on-dark-page: ../img/b.png | Dark caption -->\n\n![Light caption](../img/a.png)", extensions=["toc"]).replace('src="../img/', 'src="img/')
+    try:
+        extend(one, t)
+        raise AssertionError("a swap picture that does not exist was accepted")
+    except Fail:
+        pass
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        head = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+        for n, w in (("a.png", 5), ("b.png", 5), ("c.png", 5), ("c.dark.png", 6)):
+            (d / n).write_bytes(head + struct.pack(">II", w, 3))
+        out = extend(one, d)
+        assert 'class="shot-link tl" href="img/a.png"' in out and 'class="shot-link td" href="img/b.png"' in out, "a dark-page picture must sit next to the light one"
+        assert '<span class="tl">Light caption</span><span class="td">Dark caption</span>' in out, "captions follow the picture"
+        (d / "a.dark.png").write_bytes(head + struct.pack(">II", 5, 3))
+        assert 'href="img/a.dark.png"' in extend('<p><img alt="A" src="img/a.png"></p>', d), "x.dark.png is found by name"
+        assert 'dark' not in extend('<p><img alt="A" src="img/b.png"></p>', d), "a picture without a dark file stays as it is"
+        try:
+            check_theme_pictures(d)
+        except Fail:
+            pass
+        else:
+            raise AssertionError("a dark picture of another size was accepted")
+    for bad in ("<!-- on-dark-page: x.png -->\n\n![A](a.png)", "<!-- on-dark-page: x.png | C -->\n\ntext"):
+        try:
+            check_markers(f"# T\n\n{bad}\n", "selftest.md")
+        except Fail:
+            continue
+        raise AssertionError("a wrong on-dark-page marker was accepted")
     check_markers("# T\n\n<!-- table of options -->\n\ntext\n", "selftest.md")  # an ordinary comment stays allowed
 
 
