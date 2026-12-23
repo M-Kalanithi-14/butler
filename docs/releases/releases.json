@@ -1,5 +1,6 @@
 {
   "winget": false,
+  "archived": ["v1.0.0", "alfred-v1.1.0", "alfred-v1.2.0", "alfred-v1.2.1"],
   "releases": [
     {
       "slug": "butler-1.1.0-alfred-1.2.2",

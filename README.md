@@ -75,14 +75,17 @@ Alfred shows a folder's changes with an icon for each file type, saves versions,
 
 ## Install
 
-Download from the [v1.0.0 release](https://github.com/M-Kalanithi-14/butler/releases/tag/v1.0.0):
+Get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.1.0 and Alfred 1.2.2:
 
 | File | For |
 | --- | --- |
-| [`butler-1.0.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/butler-1.0.0-windows-x64.exe) | The `butler` command line, Windows x64 |
-| [`Alfred_1.0.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64-setup.exe) | Alfred installer, Windows x64 |
-| [`Alfred_1.0.0_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/Alfred_1.0.0_x64_en-US.msi) | Alfred MSI package, Windows x64 |
-| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.0.0/SHA256SUMS.txt) | Checksums for the files above |
+| [`butler-1.1.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.1.0/butler-1.1.0-windows-x64.exe) | The `butler` command line, Windows x64 |
+| [`Alfred_1.2.2_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/Alfred_1.2.2_x64-setup.exe) | Alfred installer, Windows x64 |
+| [`Alfred_1.2.2_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/Alfred_1.2.2_x64_en-US.msi) | Alfred MSI package, Windows x64 |
+| [`SHA256SUMS.txt` (Butler)](https://github.com/M-Kalanithi-14/butler/releases/download/v1.1.0/SHA256SUMS.txt) | Checksums for the Butler file |
+| [`SHA256SUMS.txt` (Alfred)](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/SHA256SUMS.txt) | Checksums for the Alfred files |
+
+Older versions are archived. Do not use them.
 
 The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first. On other systems, build from source.
 

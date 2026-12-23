@@ -195,6 +195,21 @@ def e(s: str) -> str:
 
 # ---- data ---------------------------------------------------------------------------------
 
+def check_archived(archived, rels: list) -> None:
+    """`archived` lists tags of replaced releases. They get no link on the site. Only known tags, once each, never a tag of the newest release."""
+    if not isinstance(archived, list) or not all(isinstance(t, str) for t in archived):
+        fail("releases.json: 'archived' must be a list of tags")
+    known = {t for r in rels for t in r["tags"].values()}
+    newest = set(rels[0]["tags"].values())
+    if len(set(archived)) != len(archived):
+        fail("releases.json: a tag is archived twice")
+    for t in archived:
+        if t not in known:
+            fail(f"releases.json: archived tag {t} is not a tag of any release")
+        if t in newest:
+            fail(f"releases.json: archived tag {t} belongs to the newest release")
+
+
 def load_releases() -> dict:
     data = json.loads((RELEASES / "releases.json").read_text(encoding="utf-8"))
     rels = data["releases"]
@@ -226,6 +241,7 @@ def load_releases() -> dict:
         for sub in ("guide", "img", "schemas"):
             if not (d / sub).is_dir():
                 fail(f"docs/releases/{r['slug']}/{sub} is missing")
+    check_archived(data.get("archived", []), rels)
     # The newest release must be what the update manifests offer, or the guide and the downloads disagree.
     for name, key in (("butler", "butler"), ("alfred", "alfred")):
         v = json.loads((SITE / "updates" / f"{name}.json").read_text(encoding="utf-8"))["version"]
@@ -352,6 +368,48 @@ def downloads(rel: dict) -> list:
         ("Alfred MSI", f"{d}/{ta}/Alfred_{a}_x64_en-US.msi"),
         ("butler command line", f"{d}/{tb}/butler-{b}-windows-x64.exe"),
     ]
+
+
+def is_archived(rel: dict, archived: list) -> bool:
+    return any(t in archived for t in rel["tags"].values())
+
+
+def retire_links(text: str, archived: list, up: str) -> str:
+    """Replace each link to a release page or file of an archived tag by its words, then "Archived. Use the newest version." with a link."""
+    if not archived:
+        return text
+    tags = "|".join(re.escape(t) for t in archived)
+    pat = re.compile(rf'<a\b[^>]*?href="[^"]*?/releases/(?:tag|download)/(?:{tags})(?![\w.-])[^"]*"[^>]*>(.*?)</a>(\.?)', re.S)
+    # the note goes in brackets right after the link; a full stop that ended the sentence stays before it
+    return pat.sub(lambda m: f'{m.group(1)}{m.group(2)} <span class="archived-note">(Archived. <a href="{up}index.html#download">Use the newest version.</a>)</span>', text)
+
+
+def release_links(rel: dict, archived: list, up: str) -> str:
+    """Downloads and notes of a release as list items. Links of an archived tag are left out; one line says so instead."""
+    dead = {p: rel["tags"][p] in archived for p in PRODUCTS}
+    items = [(n, u) for n, u in downloads(rel) + release_notes(rel) if not any(re.search(rf"/(?:tag|download)/{re.escape(rel['tags'][p])}/", u + "/") and dead[p] for p in PRODUCTS)]
+    out = "".join(f'<li><a href="{e(u)}">{e(n)}</a></li>' for n, u in items)
+    names = [f"{p.title()} {rel[p]}" for p in PRODUCTS if dead[p]]
+    if names:
+        out += f'<li class="archived-note">{" and ".join(names)} {"is" if len(names) == 1 else "are"} archived. <a href="{up}index.html#download">Use the newest version.</a></li>'
+    return out
+
+
+def check_no_archived(archived: list) -> None:
+    """The finished site must hold no link to a file or page of an archived tag."""
+    if not archived:
+        return
+    left = re.compile(r"releases/(?:tag|download)/(?:%s)(?![\w.-])" % "|".join(re.escape(t) for t in archived))
+    for f in OUT.rglob("*"):
+        if f.is_file() and f.suffix in (".html", ".json", ".js", ".xml", ".txt") and left.search(f.read_text(encoding="utf-8", errors="ignore")):
+            fail(f"{f.relative_to(OUT)}: still links to an archived release")
+
+
+def check_readme(archived: list, text: str = "") -> None:
+    """README.md must not link an archived tag. During a release the new entry comes first and README.md follows, so the newest tag is not demanded."""
+    for t in sorted(set(re.findall(r"/releases/(?:tag|download)/([^/\s)\"]+)", text or (ROOT / "README.md").read_text(encoding="utf-8")))):
+        if t in archived:
+            fail(f"README.md links to the archived tag {t}: update the Install part to the newest files")
 
 
 def release_notes(rel: dict) -> list:
@@ -805,11 +863,11 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
     (outdir / "search.json").write_text(json.dumps({"version": label(rel), "entries": index}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def render_releases_page(rels: list, latest: dict, plan: list, ws: list) -> None:
+def render_releases_page(rels: list, latest: dict, plan: list, ws: list, archived: list) -> None:
     items = []
     for r in rels:
-        links = "".join(f'<li><a href="{e(u)}">{e(n)}</a></li>' for n, u in downloads(r) + release_notes(r))
-        tag = ' <span class="tag">latest</span>' if r is latest else ""
+        links = release_links(r, archived, "../")
+        tag = ' <span class="tag">latest</span>' if r is latest else (' <span class="tag">Archived</span>' if is_archived(r, archived) else "")
         guide = "index.html" if r is latest else f"{r['slug']}/index.html"
         items.append(
             f'<li class="rel"><h2>{e(label(r))}{tag}</h2>'
@@ -930,6 +988,38 @@ def selftest() -> None:
         except Fail:
             continue
         raise AssertionError("a wrong on-dark-page marker was accepted")
+    two = [{"tags": {"butler": "v1.1.0", "alfred": "alfred-v1.2.2"}}, {"tags": {"butler": "v1.1.0", "alfred": "alfred-v1.2.1"}}]
+    check_archived(["alfred-v1.2.1"], two)
+    for wrong in (["v9.9.9"], ["alfred-v1.2.1", "alfred-v1.2.1"], ["v1.1.0"], ["alfred-v1.2.2"], "alfred-v1.2.1", [5]):
+        try:
+            check_archived(wrong, two)
+        except Fail:
+            continue
+        raise AssertionError(f"archived {wrong} was accepted")
+    link = '<a href="https://github.com/M-Kalanithi-14/butler/releases/tag/alfred-v1.2.1">Alfred 1.2.1</a> and <a href="https://github.com/M-Kalanithi-14/butler/releases/tag/v1.1.0">Butler 1.1.0</a>'
+    out = retire_links(link, ["alfred-v1.2.1"], "../")
+    assert "tag/alfred-v1.2.1" not in out and "Alfred 1.2.1 <span" in out and "(Archived. <a" in out and 'href="../index.html#download"' in out, "an archived link keeps its words and points to the newest downloads"
+    assert "tag/v1.1.0" in out, "a link of the newest release (mixed entry) stays"
+    one = {"butler": "1.1.0", "alfred": "1.2.1", "tags": {"butler": "v1.1.0", "alfred": "alfred-v1.2.1"}}
+    got = release_links(one, ["alfred-v1.2.1"], "../")
+    assert "Alfred 1.2.1 is archived. <a" in got and "alfred-v1.2.1" not in got and "Alfred_1.2.1" not in got, "archived downloads and notes are left out for one line"
+    assert "butler-1.1.0-windows-x64.exe" in got and "Release notes (v1.1.0)" in got, "a mixed entry keeps the links that work"
+    both = {"butler": "1.0.0", "alfred": "1.0.0", "tags": {"butler": "v1.0.0", "alfred": "v1.0.0"}}
+    got = release_links(both, ["v1.0.0"], "../")
+    assert got.count("<li") == 1 and "Butler 1.0.0 and Alfred 1.0.0 are archived." in got, "two archived products give one line"
+    assert release_links(one, [], "../").count("<li") == 5, "nothing archived: all links"
+    old = "[x](https://github.com/M-Kalanithi-14/butler/releases/download/v1.1.0/a.exe)"
+    check_readme([], old)  # a new release is listed first, README.md still names the replaced tag: no stop
+    try:
+        check_readme(["v1.1.0"], old)
+    except Fail:
+        pass
+    else:
+        raise AssertionError("README.md with an archived tag was accepted")
+    end = retire_links('<a href="x/releases/tag/v1.0.0">the page</a>. The files', ["v1.0.0"], "")
+    assert end.startswith("the page. <span") and end.endswith("</span> The files"), "the full stop stays before the note"
+    longer = '<a href="x/releases/tag/v1.0.01">a</a>'
+    assert retire_links(longer, ["v1.0.0"], "") == longer, "a tag that only starts like an archived one stays"
     check_markers("# T\n\n<!-- table of options -->\n\ntext\n", "selftest.md")  # an ordinary comment stays allowed
 
 
@@ -939,6 +1029,7 @@ def main() -> None:
     rels = data["releases"]
     latest = rels[0]
     ws = load_warnings(data)
+    archived = data.get("archived", [])
     winget = data.get("winget") is True
     pages, plans = {}, {}
     for r in rels:
@@ -970,7 +1061,14 @@ def main() -> None:
     render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "", ws)  # the stable address
     for r in rels:
         render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"], ws)
-    render_releases_page(rels, latest, plans[latest["slug"]], ws)
+    render_releases_page(rels, latest, plans[latest["slug"]], ws, archived)
+    for f in OUT.rglob("*.html"):  # frozen guides are not edited: their links to archived files change here
+        up = "../" * len(f.relative_to(OUT).parts[:-1])
+        t = f.read_text(encoding="utf-8")
+        if (r := retire_links(t, archived, up)) != t:
+            f.write_text(r, encoding="utf-8")
+    check_no_archived(archived)
+    check_readme(archived)
     n = check_links()
     print("built", sum(1 for _ in OUT.rglob("*") if _.is_file()), "files in", OUT, f"({n} local links checked)")
 
