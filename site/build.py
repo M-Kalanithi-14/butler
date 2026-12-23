@@ -4,7 +4,7 @@ Run from the repository root: python site/build.py   (needs: pip install markdow
 The guide is built only from docs/releases/<slug>/ (frozen at each release, see docs/RELEASING.md).
 /docs/ is the newest release; /docs/<slug>/ is every release, the newest included.
 The build stops with an error when a page or image is missing, a link or anchor is broken,
-releases.json disagrees with site/updates/*.json, a marker below is wrong, or text from the
+releases.json disagrees with site/updates/*.json, warnings.json names an unknown version or lacks a field, a marker below is wrong, or text from the
 working-tree docs/guide would be used.
 
 Markdown extensions for the guide. All of them are plain Markdown or HTML comments, so GitHub shows
@@ -226,6 +226,106 @@ def load_releases() -> dict:
         if v != latest[0][key]:
             fail(f"releases.json says {name} {latest[0][key]} is the latest, but site/updates/{name}.json says {v}")
     return data
+
+PRODUCTS = ("butler", "alfred")
+WARN_TEXT = ("id", "title", "what", "not_affected", "planned")
+HAND_WRITTEN = ("alfred.html", "timeline-version")  # the frozen guides of 1.0.0 to 1.2.0 already carry this one on that page
+
+
+def vkey(v: str) -> tuple:
+    return tuple(int(x) for x in v.split("."))
+
+
+def check_warnings(data, known: dict) -> list:
+    """Stop the build, with the warning id, when warnings.json has a wrong type, a missing field or an unknown version."""
+    ws = data.get("warnings") if isinstance(data, dict) else None
+    if not isinstance(ws, list) or not ws:
+        fail("warnings.json: 'warnings' must be a list with at least one warning")
+    ids = set()
+    for w in ws:
+        if not isinstance(w, dict):
+            fail("warnings.json: every warning must be an object")
+        where = f"warnings.json: warning {w.get('id')!r}"
+        extra = set(w) - set(WARN_TEXT) - {"fix", "affected", "fixed_in"}
+        if extra:
+            fail(f"{where} has an unknown field {sorted(extra)[0]!r}")
+        for k in WARN_TEXT:
+            if not isinstance(w.get(k), str) or (k != "planned" and not w[k].strip()):
+                fail(f"{where} needs text in '{k}'")
+        if not re.fullmatch(r"[a-z0-9-]+", w["id"]) or w["id"] in ids:
+            fail(f"{where}: the id must be lower-case letters, digits and dashes, and used once")
+        ids.add(w["id"])
+        fix = w.get("fix")
+        if not isinstance(fix, list) or not fix or not all(isinstance(x, str) and x.strip() for x in fix):
+            fail(f"{where} needs 'fix': a list of steps, each one text")
+        for k in ("affected", "fixed_in"):
+            if not isinstance(w.get(k), dict) or set(w[k]) != set(PRODUCTS):
+                fail(f"{where} needs '{k}' with the keys butler and alfred")
+        for p in PRODUCTS:
+            vs, fx = w["affected"][p], w["fixed_in"][p]
+            if not isinstance(vs, list) or not all(isinstance(v, str) for v in vs):
+                fail(f"{where}: affected.{p} must be a list of version texts")
+            for v in vs + ([fx] if isinstance(fx, str) else []):
+                if v not in known[p]:
+                    fail(f"{where}: {p} version {v} is not in releases.json")
+            if fx is not None and not isinstance(fx, str):
+                fail(f"{where}: fixed_in.{p} must be a version text or null")
+            if fx is not None and (not vs or vkey(fx) <= max(map(vkey, vs))):
+                fail(f"{where}: fixed_in.{p} {fx} must be newer than every affected {p} version")
+        if not any(w["affected"][p] for p in PRODUCTS):
+            fail(f"{where} affects no version")
+    return ws
+
+
+def load_warnings(data: dict) -> list:
+    known = {p: {r[p] for r in data["releases"]} for p in PRODUCTS}
+    return check_warnings(json.loads((RELEASES / "warnings.json").read_text(encoding="utf-8")), known)
+
+
+def applies(rel: dict, w: dict) -> list:
+    """The products of this release that the warning is about (empty: the release is not affected)."""
+    return [p for p in PRODUCTS if rel[p] in w["affected"][p]]
+
+
+def code(s: str) -> str:
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", e(s))
+
+
+def update_way(rel: dict, latest: dict, p: str, up: str) -> str:
+    new = f"the newest {p.title()}, {latest[p]}"
+    page = f'<a href="{up}#download">download page</a>'
+    if p == "butler":
+        how = "In a terminal, run <code>butler update</code>." if vkey(rel[p]) >= (1, 1, 0) else f"This Butler cannot update itself. Download the new file from the {page}."
+    else:
+        how = "Open Settings, then Updates, and choose Check now." if vkey(rel[p]) >= (1, 2, 0) else f"This Alfred cannot update itself. Download the new installer from the {page} and run it."
+    return f"<p><strong>How to update:</strong> Update to {e(new)}. {how}</p>"
+
+
+def warn_box(rel: dict, latest: dict, w: dict, up: str) -> str:
+    prods = applies(rel, w)
+    aff = ". ".join(f"{p.title()} {', '.join(w['affected'][p])}" for p in PRODUCTS if w["affected"][p])
+    out = [
+        f'<section class="old-note warn" aria-label="Warning: {e(w["title"])}"><p class="warn-t"><strong>Warning: {e(w["title"])}</strong></p>',
+        f'<p>{code(w["what"])}</p><p><strong>Not affected:</strong> {code(w["not_affected"])}</p>',
+        f"<p><strong>Affected versions:</strong> {e(aff)}.</p>",
+    ]
+    if any(w["fixed_in"][p] is None for p in prods):
+        out.append("<p><strong>What to do for now:</strong></p><ol>" + "".join(f"<li>{code(x)}</li>" for x in w["fix"]) + "</ol>")
+        if w["planned"]:
+            out.append(f'<p>{e(w["planned"])}</p>')
+    out += [update_way(rel, latest, p, up) for p in prods if w["fixed_in"][p] is not None]
+    return "".join(out) + "</section>"
+
+
+def warn_block(rel: dict, latest: dict, ws: list, up: str, skip: tuple = ()) -> str:
+    boxes = [warn_box(rel, latest, w, up) for w in ws if applies(rel, w) and w["id"] not in skip]
+    return f'<div class="warns">{"".join(boxes)}</div>' if boxes else ""
+
+
+def landing_warnings(latest: dict, ws: list) -> str:
+    """Warnings of the newest Butler and Alfred that have no repair yet, for the start page."""
+    open_ws = [w for w in ws if any(w["fixed_in"][p] is None for p in applies(latest, w))]
+    return warn_block(latest, latest, open_ws, "")
 
 
 def guide_source(rel: dict, md: str) -> str:
@@ -622,7 +722,7 @@ def redirect_html(old: str, new: str, up: str) -> str:
     )
 
 
-def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str) -> None:
+def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str, ws: list) -> None:
     up = "../" if here == "" else "../../"
     outdir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(RELEASES / rel["slug"] / "img", outdir / "img")
@@ -651,9 +751,10 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
             top = chooser(rels, latest, rel, name, here, pages) + (old_note(rel, latest, name, here) if old else update_box(latest, winget, here))
             side, inline = toc_html(toc)
             body = body.replace("</h1>", f"</h1>{inline}", 1)
+            skip = (HAND_WRITTEN[1],) if name == HAND_WRITTEN[0] and "opens the version just older than it" in raw else ()
             inner = (
                 f'<div class="glayout">{sidebar(rel, plan, name, up)}'
-                f'<main id="main" class="gmain"><div class="gtop docs-top">{top}</div>'
+                f'<main id="main" class="gmain"><div class="gtop docs-top">{top}</div>{warn_block(rel, latest, ws, up, skip)}'
                 f'<article class="doc"><p class="eyebrow">{e(group)}</p>{body}</article>'
                 f"{prev_next(plan, name)}{ASK}</main>{side}</div>"
             )
@@ -665,7 +766,7 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
     (outdir / "search.json").write_text(json.dumps({"version": label(rel), "entries": index}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def render_releases_page(rels: list, latest: dict, plan: list) -> None:
+def render_releases_page(rels: list, latest: dict, plan: list, ws: list) -> None:
     items = []
     for r in rels:
         links = "".join(f'<li><a href="{e(u)}">{e(n)}</a></li>' for n, u in downloads(r) + release_notes(r))
@@ -674,7 +775,7 @@ def render_releases_page(rels: list, latest: dict, plan: list) -> None:
         items.append(
             f'<li class="rel"><h2>{e(label(r))}{tag}</h2>'
             f'<p class="meta"><time datetime="{r["date"]}">{long_date(r["date"])}</time></p>'
-            f'<p>{e(r["changes"])}</p><ul class="dl-links">{links}</ul>'
+            f'<p>{e(r["changes"])}</p>{warn_block(r, latest, ws, "../")}<ul class="dl-links">{links}</ul>'
             f'<p><a class="btn btn-quiet" href="{guide}">Read the guide for this release</a></p></li>'
         )
     inner = (
@@ -721,6 +822,8 @@ def check_links() -> int:
 
 def check_landing(latest: dict) -> None:
     text = (SITE / "index.html").read_text(encoding="utf-8")
+    if "<!-- warnings -->" not in text:
+        fail("site/index.html has no <!-- warnings --> marker in the download section")
     want = f"Alfred {latest['alfred']} and Butler {latest['butler']} for Windows x64"
     if want not in text:
         fail(f"site/index.html does not say '{want}': the landing page and releases.json disagree")
@@ -739,6 +842,24 @@ def selftest() -> None:
         except Fail:
             continue
         raise AssertionError(f"near-miss marker {bad} was accepted")
+    known = {"butler": {"1.0.0", "1.1.0"}, "alfred": {"1.0.0", "1.1.0", "1.2.0"}}
+    good = {"warnings": [{"id": "x", "title": "T", "what": "W", "not_affected": "N", "planned": "", "fix": ["S"],
+                          "affected": {"butler": [], "alfred": ["1.0.0", "1.1.0"]}, "fixed_in": {"butler": None, "alfred": "1.2.0"}}]}
+    ws = check_warnings(good, known)
+    rel = lambda b, a: {"butler": b, "alfred": a}
+    assert applies(rel("1.1.0", "1.1.0"), ws[0]) == ["alfred"] and not applies(rel("1.1.0", "1.2.0"), ws[0]), "only affected releases show a warning"
+    assert warn_block(rel("1.1.0", "1.2.0"), rel("1.1.0", "1.2.0"), ws, "") == "", "a release that is not affected shows no warning"
+    assert "Warning: T" in warn_block(rel("1.0.0", "1.0.0"), rel("1.1.0", "1.2.0"), ws, "") and "Check now" not in warn_block(rel("1.0.0", "1.0.0"), rel("1.1.0", "1.2.0"), ws, ""), "an old Alfred gets the download link"
+    for mutate in (lambda w: w.pop("what"), lambda w: w.update(title=5), lambda w: w["affected"].update(alfred=["9.9.9"]),
+                   lambda w: w["fixed_in"].update(alfred="1.1.0"), lambda w: w.update(fix=[]), lambda w: w["fixed_in"].update(butler="1.1.0"),
+                   lambda w: w.update(extra=1)):
+        bad = json.loads(json.dumps(good))
+        mutate(bad["warnings"][0])
+        try:
+            check_warnings(bad, known)
+        except Fail:
+            continue
+        raise AssertionError("a wrong warnings.json was accepted")
     check_markers("# T\n\n<!-- table of options -->\n\ntext\n", "selftest.md")  # an ordinary comment stays allowed
 
 
@@ -747,6 +868,7 @@ def main() -> None:
     data = load_releases()
     rels = data["releases"]
     latest = rels[0]
+    ws = load_warnings(data)
     winget = data.get("winget") is True
     pages, plans = {}, {}
     for r in rels:
@@ -769,15 +891,16 @@ def main() -> None:
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
-    for f in ("index.html", "style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json"):
+    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)), encoding="utf-8")
+    for f in ("style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
 
-    render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "")  # the stable address
+    render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "", ws)  # the stable address
     for r in rels:
-        render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"])
-    render_releases_page(rels, latest, plans[latest["slug"]])
+        render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"], ws)
+    render_releases_page(rels, latest, plans[latest["slug"]], ws)
     n = check_links()
     print("built", sum(1 for _ in OUT.rglob("*") if _.is_file()), "files in", OUT, f"({n} local links checked)")
 

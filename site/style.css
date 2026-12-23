@@ -367,3 +367,8 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 .ask{margin:48px 0 0;padding:16px 0 0;border-top:1px solid var(--line);font-size:14px;line-height:20px;color:var(--text-2)}
 .ask h2{font-size:16px;line-height:24px;margin:0 0 8px;border:0;padding:0}
 .ask p{margin:0 0 4px}
+
+.warns{display:grid;gap:12px;margin:16px 0}
+.warn{border-left:4px solid var(--line-strong)}
+.warn p{margin:8px 0 0}.warn .warn-t{margin:0}
+.warn ol{margin:6px 0 0;padding-left:1.4em}.warn li{margin:4px 0}

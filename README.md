@@ -10,6 +10,14 @@
 
 One version history for every file in a project folder.
 
+> [!WARNING]
+> **Known problems in published versions.** The newest versions (Butler 1.1.0 and Alfred 1.2.2) have two faults that are not repaired yet. Butler 1.2.0 and Alfred 1.3.0 will repair them.
+>
+> - **Do not use Butler or Alfred in a folder that is also a Git repository.** They also save the hidden `.git` folder, and an older `.git` can be put back when you change the branch or go back to an older version. Git can then lose its newest commits. Before you save the first version, make a file named `.butlerignore` with the line `.git/`. This does not help when `.git` is already saved in a version. Then keep a copy of `.git` in another place first.
+> - **A file name that changes only in letter case** (for example Report.txt to report.txt) on one branch: on Windows, after you change to a branch that has the other spelling, the file is missing in the folder. The saved version is not damaged. Run `butler status`, do not save a version, and run `butler restore <file>` to get the file back.
+>
+> Older Alfred versions (1.0.0 to 1.2.1) also had faults that are repaired. Update to the newest versions. See the list of releases and the way to update: https://m-kalanithi-14.github.io/butler/docs/releases.html
+
 **Butler** is the engine and the command line. **Alfred** is the desktop window that sits on top of it. Both are one Rust program family: Alfred calls the same engine as `butler`, in the same process.
 
 Butler saves each version of a folder and shows what changed in a way that fits the file type: paragraphs in a Word file, rows in a CSV, tags in a DICOM image. It is a single Rust program with a command line and a desktop window.

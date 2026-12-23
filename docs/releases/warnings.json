@@ -1,0 +1,108 @@
+{
+  "warnings": [
+    {
+      "id": "git-folder",
+      "title": "Butler and Alfred save the hidden .git folder",
+      "what": "Butler and Alfred also save the hidden `.git` folder. When you change the branch or go back to an older version, an older `.git` folder can be put back, and Git can lose its newest commits. An access key that is written in the Git settings is saved too, and is copied when you push to a remote.",
+      "not_affected": "Folders that have no `.git` folder.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0"
+        ],
+        "alfred": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0",
+          "1.2.1",
+          "1.2.2"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": null
+      },
+      "planned": "Butler 1.2.0 and Alfred 1.3.0 will repair this.",
+      "fix": [
+        "Do not use Butler or Alfred in a folder that is also a Git repository, if you can avoid it.",
+        "If you must: before you save the first version, make a file named `.butlerignore` in the project folder, with the line `.git/`.",
+        "This does not help if `.git` is already saved in a version. Then keep a copy of the `.git` folder in another place before you do anything else.",
+        "If an access key is written in the Git settings, replace that key."
+      ]
+    },
+    {
+      "id": "letter-case",
+      "title": "A file name that changes only in letter case",
+      "what": "You change the letter case of a file name on one branch, for example Report.txt to report.txt. On Windows, when you then change to a branch that has the other spelling, the file is missing in the folder. The saved version is not damaged. Only the file in your folder is missing.",
+      "not_affected": "Projects where no file name changed only in letter case between two branches.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0"
+        ],
+        "alfred": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0",
+          "1.2.1",
+          "1.2.2"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": null
+      },
+      "planned": "Butler 1.2.0 and Alfred 1.3.0 will repair this.",
+      "fix": [
+        "Open a terminal in the project folder and run `butler status`. It shows the missing file as deleted. If you have only Alfred, download the butler command line first; it works on the same project.",
+        "Do not save a version before the file is back.",
+        "Run `butler restore <file>`, with the name of the missing file. The file comes back."
+      ]
+    },
+    {
+      "id": "questions-not-awaited",
+      "title": "Alfred did not wait for your answer",
+      "what": "Alfred asks a question before some steps, but it did not wait for your answer. \"Go back to this version (replace)\" replaced the file before you answered, also when you chose Cancel, so changes that were not saved as a version were lost. When you changed the branch with unsaved changes, Alfred carried the changes to the other branch before you answered.",
+      "not_affected": "The butler command line.",
+      "affected": {
+        "butler": [],
+        "alfred": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0",
+          "1.2.1"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": "1.2.2"
+      },
+      "planned": "",
+      "fix": [
+        "Save a version before you use \"Go back to this version (replace)\" or change the branch."
+      ]
+    },
+    {
+      "id": "timeline-version",
+      "title": "A click on a version opened the version just older",
+      "what": "In the timeline, a click on a version opened the version just older than it. \"Go back to this version\" could then restore the wrong version. Nothing is lost: every version stays in history.",
+      "not_affected": "The butler command line.",
+      "affected": {
+        "butler": [],
+        "alfred": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": "1.2.1"
+      },
+      "planned": "",
+      "fix": [
+        "Do not use \"Go back to this version (replace)\". Use `butler restore` in a terminal instead."
+      ]
+    }
+  ]
+}
