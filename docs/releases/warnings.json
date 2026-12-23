@@ -1,6 +1,30 @@
 {
   "warnings": [
     {
+      "id": "untrusted-remote",
+      "title": "Clone and pull only from people you trust",
+      "what": "A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project when you use `butler clone` or `butler pull`. This can start foreign programs on your computer.",
+      "not_affected": "You, if you never use clone or pull, or use them only with your own folders. In Alfred 1.1.0 and later, Get (pull) is switched off.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0"
+        ],
+        "alfred": [
+          "1.0.0"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": null
+      },
+      "planned": "Butler 1.2.0 will repair this.",
+      "fix": [
+        "Use `butler clone` and `butler pull` only with folders from people you trust.",
+        "If you have Alfred 1.0.0, do not use Get (pull) with a folder from somebody else. Download the newest Alfred."
+      ]
+    },
+    {
       "id": "git-folder",
       "title": "Butler and Alfred save the hidden .git folder",
       "what": "Butler and Alfred also save the hidden `.git` folder. When you change the branch or go back to an older version, an older `.git` folder can be put back, and Git can lose its newest commits. An access key that is written in the Git settings is saved too, and is copied when you push to a remote.",

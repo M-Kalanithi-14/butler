@@ -11,8 +11,9 @@
 One version history for every file in a project folder.
 
 > [!WARNING]
-> **Known problems in published versions.** The newest versions (Butler 1.1.0 and Alfred 1.2.2) have two faults that are not repaired yet. Butler 1.2.0 and Alfred 1.3.0 will repair them.
+> **Known problems in published versions.** The newest versions (Butler 1.1.0 and Alfred 1.2.2) have faults that are not repaired yet. Butler 1.2.0 and Alfred 1.3.0 will repair them.
 >
+> - **Use `butler clone` and `butler pull` only with folders from people you trust.** A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project. This can start foreign programs on your computer. Butler 1.2.0 will repair this.
 > - **Do not use Butler or Alfred in a folder that is also a Git repository.** They also save the hidden `.git` folder, and an older `.git` can be put back when you change the branch or go back to an older version. Git can then lose its newest commits. Before you save the first version, make a file named `.butlerignore` with the line `.git/`. This does not help when `.git` is already saved in a version. Then keep a copy of `.git` in another place first.
 > - **A file name that changes only in letter case** (for example Report.txt to report.txt) on one branch: on Windows, after you change to a branch that has the other spelling, the file is missing in the folder. The saved version is not damaged. Run `butler status`, do not save a version, and run `butler restore <file>` to get the file back.
 >

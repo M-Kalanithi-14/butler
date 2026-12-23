@@ -2,10 +2,11 @@
 
 > [!WARNING]
 > **Known problems that are not repaired yet** (Butler 1.0.0 and 1.1.0, Alfred 1.0.0 to 1.2.2). This is not a new release.
+> - Use `butler clone` and `butler pull` only with folders from people you trust. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project. This can start foreign programs on your computer.
 > - Butler and Alfred also save the hidden `.git` folder. Do not use them in a folder that is also a Git repository. Before you save the first version, make a file named `.butlerignore` with the line `.git/`. This does not help when `.git` is already saved.
 > - A file name that changes only in letter case on one branch can go missing on Windows after you change the branch. Run `butler status`, do not save a version, then run `butler restore <file>`.
 >
-> Butler 1.2.0 and Alfred 1.3.0 will repair both. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
+> Butler 1.2.0 and Alfred 1.3.0 will repair them. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 
 ## Alfred 1.2.2 (2026-12-23)
 
