@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler status --json",
+  "type": "object",
+  "required": ["branch", "clean", "added", "modified", "deleted", "renamed", "ignored", "conflicted", "warnings"],
+  "additionalProperties": false,
+  "properties": {
+    "branch": { "type": "string" },
+    "clean": { "type": "boolean" },
+    "added": { "type": "array", "items": { "type": "string" } },
+    "modified": { "type": "array", "items": { "type": "string" } },
+    "deleted": { "type": "array", "items": { "type": "string" } },
+    "renamed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "additionalProperties": false,
+        "properties": { "from": { "type": "string" }, "to": { "type": "string" } }
+      }
+    },
+    "ignored": { "type": "array", "items": { "type": "string" } },
+    "conflicted": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

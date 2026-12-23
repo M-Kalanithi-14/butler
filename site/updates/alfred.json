@@ -1,11 +1,11 @@
 {
-  "version": "1.2.1",
-  "notes": "Alfred 1.2.1\n\nFixed\n- Clicking a version in the timeline opened the version just older than it, so \"Go back to this version\" could restore the wrong version. Nothing was lost; every version stays in history.",
-  "pub_date": "2026-12-22T13:45:09Z",
+  "version": "1.2.2",
+  "notes": "Alfred 1.2.2 repairs one serious fault. Please update.\n\nWhat was wrong\n\nAlfred asks a question before some steps, but in the versions 1.0.0 to 1.2.1 it did not wait for your answer.\n\n- Go back to this version (replace): Alfred replaced the file before you answered. Changes in that file that were not saved as a version were lost, also when you chose Cancel.\n- Changing the branch with unsaved changes: Alfred carried the changes to the other branch before you answered.\n\nWhat is new\n\nAlfred now waits for your answer. If you choose Cancel or close the question, nothing changes.\n\nIf you cannot update now\n\nSave a version before you use \"replace\" or change the branch.\n\nVersions that you saved were not affected. The command-line program `butler` was not affected.",
+  "pub_date": "2026-12-23T14:16:40Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjN4K0JBNDZNbkJhM1prOEJ4RVorbzd4dkVPM3RTUTEwekhqbXM1WVdyczdud3cwL0N6Vll4anluMmE3T2FmSm15WkRwWU8zVGtsTk5wTmxYbjAzVmdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQ3MTA4CWZpbGU6QWxmcmVkXzEuMi4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjIuMQpYNGJHd1ArSzVNOEExemI5eXBsWnc0eXNaTitqc3J2Z3dQbmhYbFJ6Ui9COHkzbzBZcHdHOUJQTzBOcTB0b1JHSEV1emNyVmltQ3h4ZzdYcCtFTVlDQT09Cg==",
-      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.1/Alfred_1.2.1_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjJLM215R1N3dGJ2dnZ0aVVXbW5SUDFRNEJNYW9IelROQ0d2VVY3NmZaMDlWTWhXZTVqN21HL2RpbDRnYmlPa2tTWHR4VzNKK3BDY3RkdG5EdENTeGdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDM1Mzk5CWZpbGU6QWxmcmVkXzEuMi4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjIuMgpxQTc4WmdXZWNqMVNDV09GcHVuNm1ueEcwd3NGemRaaHVUZUNjSmQrRU81ZWt6Mzl2QUJUMmlwYWhhRjJLY3h5VEgvQURJRTFlTG1nZkVGaFBGZkJEdz09Cg==",
+      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/Alfred_1.2.2_x64-setup.exe"
     }
   }
 }

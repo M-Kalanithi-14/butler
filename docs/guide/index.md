@@ -13,17 +13,17 @@ Alfred and Butler read the same folder history, so what you save in one shows up
 
 ## Install
 
-Download both from the [1.0.0 release page](https://github.com/M-Kalanithi-14/butler/releases/tag/v1.0.0). The files are for Windows, 64-bit.
+Download both from the release pages: [Butler 1.1.0](https://github.com/M-Kalanithi-14/butler/releases/tag/v1.1.0) and [Alfred 1.2.2](https://github.com/M-Kalanithi-14/butler/releases/tag/alfred-v1.2.2). The files are for Windows, 64-bit.
 
 | You want | Download | What to do |
 | --- | --- | --- |
-| The window | `Alfred_1.0.0_x64-setup.exe` | Run it and follow the steps. Start Alfred from the Start menu. |
-| The command line | `butler-1.0.0-windows-x64.exe` | Rename it to `butler.exe` and put it in a folder on your PATH, or in a folder you open in a terminal. |
-| A check of the files | `SHA256SUMS.txt` | Compare the sum of your download with the one in this file. |
+| The window | `Alfred_1.2.2_x64-setup.exe` | Run it and follow the steps. Start Alfred from the Start menu. |
+| The command line | `butler-1.1.0-windows-x64.exe` | Rename it to `butler.exe` and put it in a folder on your PATH, or in a folder you open in a terminal. |
+| A check of the files | `SHA256SUMS.txt` | It is on each release page. Compare the sum of your download with the one in this file. |
 
 **Windows may warn you.** The installers are not code-signed yet, so Windows SmartScreen can show "Windows protected your PC". Check the SHA-256 sum first. If the sum matches the file in `SHA256SUMS.txt`, choose **More info** and then **Run anyway**.
 
-To check a sum in PowerShell, run `Get-FileHash .\Alfred_1.0.0_x64-setup.exe -Algorithm SHA256` in the folder where you saved the file.
+To check a sum in PowerShell, run `Get-FileHash .\Alfred_1.2.2_x64-setup.exe -Algorithm SHA256` in the folder where you saved the file.
 
 To check that the command line works, open a terminal and run:
 
@@ -31,7 +31,7 @@ To check that the command line works, open a terminal and run:
 butler --version
 ```
 
-You should see `butler 1.0.0`.
+You should see `butler 1.1.0`.
 
 ## The ideas in plain words
 
@@ -53,7 +53,7 @@ You should see `butler 1.0.0`.
 
 **Remote.** Another folder where you keep a copy of your versions, such as a backup drive or a folder in a cloud app. You send versions to it with `push` and get versions from it with `pull`. Butler only copies files there; no server is needed.
 
-**Autosave.** While the `watch` command runs, Butler saves your work by itself after you stop typing for a while. The saves go on a hidden branch. Alfred shows them as one group named "automatic saves" that you can open. You can turn them into a normal version later.
+**Autosave.** While the `butler watch` command runs in a terminal, Butler saves your work by itself after you stop typing for a while. The saves go on a hidden branch. Only the command line makes them: Alfred can neither make nor show them. Your next normal save, in the command line or in Alfred, removes the autosaves of that branch, so run `butler squash-autosave` first if you want to keep them as one version. The clinical profile refuses autosave.
 
 **Review.** A note from someone else about a version: they can approve it, comment on it or ask for changes. Reviews are recorded with the version.
 

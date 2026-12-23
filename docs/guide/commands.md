@@ -42,7 +42,7 @@ Save changes as one version. Butler saves all changes unless you name files, in 
 | `--all` | Save every change. This is the default when no paths are given. |
 | `--allow-empty` | Save a version even when nothing changed. |
 | `--reason <REASON>` | Why the change was made, at least 10 characters. Needed in the clinical profile. |
-| `--deid-override <DEID_OVERRIDE>` | Save even though the de-identification check on a DICOM or CSV file fired. The justification goes in the audit log. Clinical profile only. |
+| `--deid-override <DEID_OVERRIDE>` | Save even though the de-identification check fired. The check reads DICOM files, and CSV files that you mark as `phi` in a `.butlerattributes` file; Word, Excel and PDF files are not checked. To mark a CSV file, add a line with its path and the word `phi`, such as `participants.csv phi`; for CSV files the check looks at the column names in the first row. The justification goes in the audit log. Clinical profile only. |
 | `--allow-stale-proxy` | Save even when an export proxy is missing or out of date. See `commit.require_proxies` in [config](#config). |
 
 ```console
@@ -75,7 +75,7 @@ M  notes.txt
 M  samples.csv
 ```
 
-The letters are: `A` added, `M` modified, `D` deleted, `R` renamed, `C` conflict, `!` ignored.
+The letters are: `A` added, `M` modified, `D` deleted, `R` renamed, `U` conflict, `!` ignored.
 
 ```console
 butler status --ignored
@@ -97,7 +97,7 @@ Show what changed, in a way that fits the file type. With no revision, it compar
 | --- | --- |
 | `[REVS]...` | Up to two revisions. |
 | `[PATHS]...` | Only these paths. Put `--` before them. |
-| `--format <FORMAT>` | `text` (the default), `json` (one object per file) or `html` (not available yet). |
+| `--format <FORMAT>` | `text` (the default), `json` (one object per file) or `html` (a web page you can open in a browser, for example `butler diff --format html > diff.html`). |
 | `--stat` | Only count the changes per file. |
 | `--max-changes <N>` | Stop after this many changes. Default 2000. |
 | `--show-recalc` | Show spreadsheet values that Excel only recalculated, not typed. |
@@ -333,6 +333,7 @@ butler merge side -m "Bring in side"
 ```text
 error: Merge stopped: 1 conflict(s).
   notes.txt: both sides changed it: 1 overlapping edits; look for <<<<<<< markers
+Open both files, combine by hand (for example Word Compare/Combine), then run `butler resolve <path>` for each. Then run `butler commit -m "..."`. To give up, run `butler merge --abort`.
 ```
 
 ```console
@@ -944,6 +945,8 @@ Updated Butler 1.0.0 to 1.1.0. Run `butler --version` to check.
 
 Butler downloads the new `butler.exe`, checks its SHA-256 and its signature, and only then replaces the running program. If either check fails, the update is refused and the installed version stays as it is. Run `butler --version` afterwards to confirm the new version.
 
+**If an update fails.** If `butler update` stops with an error and `butler.exe` is no longer in its folder, download it again: take `butler-<version>-windows-x64.exe` from the [release page](https://github.com/M-Kalanithi-14/butler/releases), rename it to `butler.exe` and put it back in the same folder. Then run `butler --version`.
+
 **Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If one exists, it prints one line when the command ends: ``Butler 1.1.0 is available. Run `butler update`.`` The check waits at most 3 seconds, never delays or fails the command, and prints nothing with `--json`, when the `CI` environment variable is set, or when you run `butler update` itself.
 
 **Turn it off** with `butler config set --global update.auto_check false`. Turn it back on with `true`. It is on by default. Alfred has the same switch under **Settings**, Updates.
@@ -992,6 +995,8 @@ All outputs are byte-identical.
 
 Save your work by itself while you edit. Saves go on a hidden branch. Stop with `Ctrl+C`.
 
+**Warning.** `butler watch` is the only way to make autosaves. Alfred does not make or show them. A normal save (`butler commit`, or **Save a version** in Alfred) removes the autosaves of that branch, so run `butler squash-autosave` first if you want to keep them. The clinical profile refuses `watch`, autosave and `squash-autosave`.
+
 | Option | What it does |
 | --- | --- |
 | `--interval <SECONDS>` | Save after this many seconds without edits. Default 60. |
@@ -1008,6 +1013,8 @@ autosaved [5ef37aac81a5]
 ### squash-autosave
 
 Turn the autosaves into one normal version, and optionally name it.
+
+Run this before your next normal save, because a normal save removes the autosaves of the branch. Alfred cannot do this step. It stops with an error when there are no autosaves, or when they are older than the branch (then save normally instead). The clinical profile refuses `squash-autosave`, `watch` and autosave.
 
 | Option | What it does |
 | --- | --- |

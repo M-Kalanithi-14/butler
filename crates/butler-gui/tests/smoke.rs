@@ -198,3 +198,25 @@ fn user_config_without_repo() {
     );
     assert_eq!(call("config_get", &json!({})).unwrap()["user.name"], "Bea");
 }
+
+/// Fault in 1.2.1: the dialog plug-in makes confirm() async, so every use must be awaited (here through ask()).
+#[test]
+fn ui_never_uses_confirm_without_await() {
+    let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    for e in std::fs::read_dir(ui).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "js") {
+            let s = std::fs::read_to_string(&p).unwrap();
+            for l in s.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                for w in ["confirm(", "alert(", "prompt("] {
+                    if let Some(i) = l.find(w) {
+                        assert!(
+                            l[..i].ends_with("await ") || l[..i].ends_with("await ("),
+                            "{p:?}: {l}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
