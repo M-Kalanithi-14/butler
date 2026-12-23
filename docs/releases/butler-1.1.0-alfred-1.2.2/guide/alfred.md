@@ -149,11 +149,11 @@ If you switch while some files have changes that are not saved, Alfred asks: *So
 | **Author e-mail** | Your e-mail address, recorded with each version. |
 | **Save settings** | Saves the name and e-mail. Change them before you save versions. |
 
-The dark theme looks like this:
+The pictures above show Alfred in one theme. The two other themes look like this:
+
+<!-- on-dark-page: ../img/settings.png | Alfred in the light theme. With System, Windows chooses light or dark. -->
 
 ![Alfred in the dark theme](../img/dark.png)
-
-The black (OLED) theme:
 
 ![Alfred in the black OLED theme](../img/oled.png)
 

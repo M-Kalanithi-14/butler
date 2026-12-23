@@ -158,13 +158,40 @@
       d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
       d.addEventListener('close', function () { if (from) from.focus(); });
     }
+    // The link of this figure that the page theme shows now (a figure may hold a light and a dark link).
+    function shown(a) {
+      var l = a.parentNode.querySelectorAll('.shot-link'), k;
+      for (k = 0; k < l.length; k++) if (getComputedStyle(l[k]).display !== 'none') return l[k];
+      return a;
+    }
+    function fill(a) {
+      var i = a.querySelector('img'), c = a.parentNode.querySelector('figcaption'), t = c, k;
+      for (k = 0; c && k < c.children.length; k++) if (getComputedStyle(c.children[k]).display !== 'none') t = c.children[k];
+      from = a; img.src = a.href; img.alt = i.alt || (t ? t.textContent : ''); cap.textContent = t ? t.textContent : '';
+    }
+    // Theme change while the picture is open: show the picture of the new theme, with a short fade.
+    var last = null;
+    doc.addEventListener('focusin', function (e) { last = e.target.closest('.shot-link'); });
+    doc.addEventListener('pointerdown', function () { last = null; });
+    function follow() {
+      if (!d || !d.open) {
+        var f = last && shown(last); // the keyboard stays on the picture that shows
+        if (f && f !== last && (doc.activeElement === last || doc.activeElement === doc.body)) f.focus({ preventScroll: true });
+        return;
+      }
+      var n = shown(from);
+      if (n === from) return;
+      fill(n);
+      if (img.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) img.animate([{ opacity: 0 }, { opacity: 1 }], 200);
+    }
+    new MutationObserver(follow).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', follow);
     links.forEach(function (a) {
       a.addEventListener('click', function (e) {
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
         e.preventDefault();
         if (!d) build();
-        var i = a.querySelector('img'), c = a.parentNode.querySelector('figcaption');
-        from = a; img.src = a.href; img.alt = i.alt || (c ? c.textContent : ''); cap.textContent = c ? c.textContent : '';
+        fill(a);
         d.showModal();
       });
     });

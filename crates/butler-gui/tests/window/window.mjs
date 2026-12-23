@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_EXE || path.resolve(here, '../../src-tauri/target/release/butler-desktop.exe');
-const img = path.resolve(here, '../../../../docs/img');
+const img = process.env.ALFRED_IMG || path.resolve(here, '../../../../docs/img');
+const port = process.env.ALFRED_PORT || '9222'; // another port lets a second build be tested on the same machine
 const demo = process.env.ALFRED_DEMO || 'C:\\demo\\project';
 const profile = mkdtempSync(path.join(tmpdir(), 'alfred-profile-'));
 const userCfg = path.join(profile, 'butler-user.toml'); // synthetic author, keeps the real user config untouched
@@ -24,7 +25,7 @@ writeFileSync(path.join(demo, 'budget.csv'), 'item,cost\npaper,10\nink,25\n');
 // Same WebView2 profile on every launch, so localStorage (theme, recents) survives a restart.
 const launch = () => spawn(exe, [], {
   stdio: 'ignore',
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', WEBVIEW2_USER_DATA_FOLDER: profile, BUTLER_USER_CONFIG: userCfg },
+  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, WEBVIEW2_USER_DATA_FOLDER: profile, BUTLER_USER_CONFIG: userCfg },
 });
 let app = launch();
 const results = [];
@@ -46,7 +47,7 @@ const contrastLine = () => 'CONTRAST ' + contrastRows.map(([t, c]) => `${t} labe
 async function connect() {
   for (let i = 0; i < 20 && !page; i++) {
     try {
-      browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       page = browser.contexts()[0]?.pages()[0];
     } catch { await sleep(500); }
   }
@@ -76,6 +77,20 @@ try {
   const mem = memoryMB();
   await connect();
   const shot = (n) => page.screenshot({ path: path.join(img, n + '.png') });
+  // The guide shows the light or the dark picture to match the page, so each screen is taken in both themes
+  // in the same state: n.png (light) and n.dark.png. `again` shows the screen anew when it was drawn in the old theme (the diff page).
+  const both = async (n, again) => {
+    await page.mouse.move(1050, 700); // no hover tip in the picture
+    const was = await page.evaluate(() => document.documentElement.dataset.theme || '');
+    for (const [t, name] of [['light', n], ['dark', n + '.dark']]) {
+      await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, t);
+      if (again) await again();
+      await sleep(400);
+      await shot(name);
+    }
+    await page.evaluate((w) => { if (w) document.documentElement.dataset.theme = w; else delete document.documentElement.dataset.theme; }, was);
+    if (again) await again();
+  };
   const nav = (v) => page.click(`#nav button[data-view="${v}"]`);
 
   await step('welcome', async () => {
@@ -83,7 +98,7 @@ try {
     await page.reload();
     await page.waitForSelector('#v-home:not([hidden]) #recent button');
     assert.equal(await page.title(), 'Alfred');
-    await shot('welcome');
+    await both('welcome');
   });
   await step('create+open repository', async () => {
     await page.fill('#path', demo);
@@ -94,7 +109,7 @@ try {
   await step('changes lists files', async () => {
     const t = await page.textContent('#status');
     assert(t.includes('notes.md') && t.includes('budget.csv'));
-    await shot('changes');
+    await both('changes');
   });
   await step('save a version', async () => {
     await page.click('#save');
@@ -112,7 +127,7 @@ try {
     await page.click('#status li button');
     const f = page.frameLocator('#diff');
     await f.locator('body').filter({ hasText: 'Second draft' }).waitFor();
-    await shot('diff');
+    await both('diff', async () => { await page.click('#status li button'); await f.locator('body').filter({ hasText: 'Second draft' }).waitFor(); });
   });
   await step('save second version', async () => {
     await nav('changes');
@@ -122,7 +137,7 @@ try {
     await nav('versions');
     await page.waitForSelector('#timeline li:has-text("Revise the notes")');
   });
-  await step('versions screen', async () => { await shot('versions'); });
+  await step('versions screen', async () => { await both('versions'); });
   await step('timeline click selects the version clicked', async () => {
     // Newest is the first row, oldest the last; main has exactly these two versions here.
     const rows = page.locator('#timeline > li > button');
@@ -142,7 +157,7 @@ try {
     await page.waitForSelector('#branches li:has-text("experiment")');
     await page.click('#branches li:has-text("experiment") button:first-of-type');
     await page.waitForSelector('#branches span[aria-current="true"]:has-text("experiment")');
-    await shot('branches');
+    await both('branches');
   });
   await step('carry changes on switch', async () => {
     // make the branches differ first, otherwise switching needs no carry
@@ -194,7 +209,7 @@ try {
   });
   await step('settings + dark theme', async () => {
     await nav('settings');
-    await shot('settings');
+    await both('settings');
     await page.selectOption('#theme', 'dark');
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await shot('dark');
@@ -209,7 +224,7 @@ try {
   await step('sync hint shows and Escape hides it', async () => {
     await page.focus('.hint-wrap:has(#push) .hint');
     await page.waitForSelector('#push-tip', { state: 'visible' });
-    await shot('sync-soon');
+    await both('sync-soon');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#push-tip', { state: 'hidden' });
   });
@@ -259,7 +274,7 @@ try {
     await page.click('#ucheck');
     await page.waitForFunction(() => { const t = document.querySelector('#upd-status').textContent; return t.length > 0 && !t.startsWith('Checking'); }, null, { timeout: 40000 });
     assert((await page.textContent('#upd-status')).length > 0);
-    await shot('updates');
+    await both('updates');
   });
   console.log(contrastLine());
   console.log(results.map((r) => r.join('  ')).join('\n'));

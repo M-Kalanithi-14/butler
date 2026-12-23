@@ -213,6 +213,14 @@ html{scroll-padding-top:calc(56px + 16px)}
 .shot-link{display:block;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:var(--shadow);cursor:zoom-in}
 .shot-link img{display:block;width:100%;height:auto;border:0;border-radius:6px}
 .shot figcaption{margin:10px 4px 0;font-size:14px;line-height:20px;color:var(--text-2)}
+/* Pictures with a dark file: .tl shows on a light page, .td on a dark one (button, or system setting when no data-theme is set). Same size, so the page does not move. */
+.shot .td{display:none}
+html[data-theme=dark] .shot .tl{display:none}
+html[data-theme=dark] .shot .td{display:block}
+@media (prefers-color-scheme:dark){html:not([data-theme]) .shot .tl{display:none}html:not([data-theme]) .shot .td{display:block}}
+@keyframes shot-in{from{opacity:0}}
+.shot .tl,.shot .td{animation:shot-in .2s}
+@media (prefers-reduced-motion:reduce){.shot .tl,.shot .td{animation:none}}
 .glight{max-width:min(96vw,1400px);max-height:94vh;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--card);color:var(--text);overflow:auto}
 .glight::backdrop,.gsearch::backdrop{background:rgba(0,0,0,.6)}
 .glight img{display:block;max-width:100%;height:auto;border-radius:6px;background:var(--bg)}
@@ -290,4 +298,5 @@ html{scroll-padding-top:calc(56px + 16px)}
   .cmd-h{color:#000;border-color:#888}
   .doc a{color:#000;text-decoration:underline}
   .shot{break-inside:avoid}
+  .shot .tl{display:block!important}.shot .td{display:none!important}
 }
