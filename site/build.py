@@ -65,7 +65,7 @@ __THEME_SCRIPT__
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><nav class="nav" aria-label="Main">
 <a class="brand" href="__UP__"><img src="__UP__favicon.png" width="24" height="24" alt="">Butler</a>
-<div class="nav-links" id="site-menu"><a href="__UP__#formats">Formats</a><a href="__UP__#how">How it works</a><a href="__UP__#feedback">Feedback</a><a class="keep" href="__UP__docs/" aria-current="page">Guide</a></div>
+<div class="nav-links" id="site-menu"><a href="__UP__#formats">Formats</a><a href="__UP__#how">How it works</a><a href="__UP__#feedback">Ask us</a><a class="keep" href="__UP__docs/" aria-current="page">Guide</a></div>
 <div class="nav-tools">__GH____STAR____THEME_BUTTON____MENU__</div>
 </nav></header>
 <div class="wrap docs__ONE__">
@@ -75,6 +75,13 @@ FOOT = """</div>
 <script src="__UP__app.js" defer></script>
 </body></html>
 """
+
+
+ASK = (
+    '<aside class="ask"><h2>Still have a question?</h2>'
+    '<p><a href="https://docs.google.com/forms/d/e/1FAIpQLSdRWFoRvF4u3Csy8uVrl1GZpuF95JDZNZMysz8Any_ON_uItg/viewform" rel="noopener">Ask a question or share feedback</a></p>'
+    '<p>Opens a Google Form. Questions get a reply by e-mail, and feedback can be anonymous.</p></aside>'
+)
 
 
 class Fail(SystemExit):
@@ -299,7 +306,7 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, winget: boo
         top = chooser(rels, latest, rel, name, here, pages) + (old_note(rel, latest, name, here) if old else update_box(latest, winget, here))
         inner = (
             f'<div class="docs-top">{top}</div>{sidebar(rel, pages, name)}'
-            f'<main id="main" class="prose">{body}</main>'
+            f'<main id="main" class="prose">{body}{ASK}</main>'
         )
         suffix = f"{label(rel)} guide" if old else "Butler guide"
         (outdir / name).write_text(page_html(f"{title} · {suffix}", up, extra, False, inner, latest), encoding="utf-8")
