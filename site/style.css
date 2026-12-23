@@ -1,4 +1,4 @@
-/* Butler site. Warm paper ramp (light) and warm ink ramp (dark), one accent (redline), revision marks as the signature. */
+/* Butler site. Warm paper ramp (light) and black with neutral greys (dark), one accent (redline), revision marks as the signature. */
 @font-face{font-family:"Instrument Sans";font-weight:400;font-display:swap;src:url(fonts/instrument-sans-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Instrument Sans";font-weight:500;font-display:swap;src:url(fonts/instrument-sans-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:"Newsreader";font-weight:400;font-display:swap;src:url(fonts/newsreader-latin-400-normal.woff2) format("woff2")}
@@ -23,28 +23,28 @@
   --shadow:0 8px 24px rgba(31,27,22,.06);--shadow-lg:0 8px 24px rgba(31,27,22,.12);
   color-scheme:light;
 }
-/* warm dark ramp: never pure black; accent lifted so it keeps 4.5:1 on the dark surfaces */
+/* black page, neutral grey surfaces; accent lifted so it keeps 4.5:1 on the dark surfaces */
 [data-theme=dark]{
-  --bg:#16140f;--card:#1f1c17;--raised:#2a261f;
-  --text:#ece6db;--text-2:#c2b9aa;--text-3:#9a9182;
-  --line:rgba(236,230,219,.12);--line-strong:rgba(236,230,219,.28);
+  --bg:#000000;--card:#0d0d0d;--raised:#181818;
+  --text:#ededed;--text-2:#b8b8b8;--text-3:#929292;
+  --line:rgba(255,255,255,.14);--line-strong:rgba(255,255,255,.3);
   --accent:#e8805c;
-  --ink:#ece6db;--ink-text:#1f1b16;--ink-hover:#d6cfc2;
-  --term:#12100c;--term-text:#ece6db;--term-muted:#9a9182;--term-cmd:#f7f2e8;--term-del:#f0a98f;--term-add:#9fd0ae;
-  --bar-rest:#4a443a;--rail-hi:rgba(255,255,255,.04);
-  --shadow:0 8px 24px rgba(8,7,5,.35);--shadow-lg:0 8px 24px rgba(8,7,5,.5);
+  --ink:#ededed;--ink-text:#0d0d0d;--ink-hover:#d4d4d4;
+  --term:#0a0a0a;--term-text:#ededed;--term-muted:#929292;--term-cmd:#ffffff;--term-del:#f0a98f;--term-add:#9fd0ae;
+  --bar-rest:#444444;--rail-hi:rgba(255,255,255,.04);
+  --shadow:0 8px 24px rgba(0,0,0,.5);--shadow-lg:0 8px 24px rgba(0,0,0,.7);
   color-scheme:dark;
 }
 /* without JavaScript no theme is set: follow the system setting */
 @media (prefers-color-scheme:dark){:root:not([data-theme]){
-  --bg:#16140f;--card:#1f1c17;--raised:#2a261f;
-  --text:#ece6db;--text-2:#c2b9aa;--text-3:#9a9182;
-  --line:rgba(236,230,219,.12);--line-strong:rgba(236,230,219,.28);
+  --bg:#000000;--card:#0d0d0d;--raised:#181818;
+  --text:#ededed;--text-2:#b8b8b8;--text-3:#929292;
+  --line:rgba(255,255,255,.14);--line-strong:rgba(255,255,255,.3);
   --accent:#e8805c;
-  --ink:#ece6db;--ink-text:#1f1b16;--ink-hover:#d6cfc2;
-  --term:#12100c;--term-text:#ece6db;--term-muted:#9a9182;--term-cmd:#f7f2e8;--term-del:#f0a98f;--term-add:#9fd0ae;
-  --bar-rest:#4a443a;--rail-hi:rgba(255,255,255,.04);
-  --shadow:0 8px 24px rgba(8,7,5,.35);--shadow-lg:0 8px 24px rgba(8,7,5,.5);
+  --ink:#ededed;--ink-text:#0d0d0d;--ink-hover:#d4d4d4;
+  --term:#0a0a0a;--term-text:#ededed;--term-muted:#929292;--term-cmd:#ffffff;--term-del:#f0a98f;--term-add:#9fd0ae;
+  --bar-rest:#444444;--rail-hi:rgba(255,255,255,.04);
+  --shadow:0 8px 24px rgba(0,0,0,.5);--shadow-lg:0 8px 24px rgba(0,0,0,.7);
   color-scheme:dark;
 }}
 *{box-sizing:border-box}
@@ -369,6 +369,6 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 .ask p{margin:0 0 4px}
 
 .warns{display:grid;gap:12px;margin:16px 0}
-.warn{border-left:4px solid var(--line-strong)}
+.warn{border-color:var(--line-strong)}
 .warn p{margin:8px 0 0}.warn .warn-t{margin:0}
 .warn ol{margin:6px 0 0;padding-left:1.4em}.warn li{margin:4px 0}
