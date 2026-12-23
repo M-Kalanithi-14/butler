@@ -1,5 +1,10 @@
 # Changelog
 
+## Alfred 1.2.2 (2026-12-23)
+
+### Fixed
+- Alfred did not wait for the answer to its questions (versions 1.0.0 to 1.2.1). "Go back to this version" with replace overwrote changes that were not saved as a version, also when you chose Cancel, and a branch change with unsaved changes went ahead before the answer. Alfred now waits, and Cancel changes nothing.
+
 ## Alfred 1.2.1 (2026-12-22)
 
 ### Fixed

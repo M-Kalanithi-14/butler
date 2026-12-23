@@ -55,7 +55,7 @@ The buttons at the bottom:
 | Button | What it does |
 | --- | --- |
 | **Save a version** | Opens the save dialog (see the next section). |
-| **Send (push)** | Greyed out in Alfred 1.1.0. Sending versions to a remote folder from Alfred is coming in a later version; the **?** next to it says so. Until then use `butler push` in the command line. |
+| **Send (push)** | Greyed out in this version of Alfred. Sending versions to a remote folder from Alfred is coming in a later version; the **?** next to it says so. Until then use `butler push` in the command line. |
 | **Get (pull)** | Greyed out for the same reason. Use `butler pull` in the command line. |
 
 ### Save a version
@@ -75,19 +75,19 @@ After saving, the file list is empty again and the new version is at the top of 
 
 ![Alfred versions screen](../img/versions.png)
 
-**Versions** lists every saved version, newest first. Each line shows the short id, the message, the author and the date. The version marked as the current one is the one your files are on.
+**Versions** lists the newest 100 saved versions, newest first. Each line shows the message, then in brackets the names of the branch or milestone on it and the number of reviews, then the author and the date. The version you clicked is highlighted.
 
 Click a version to show the files it changed. The files appear in the **What changed** section on the same screen.
 
 ### Automatic saves
 
-When the `watch` command runs, Butler saves your work automatically. Consecutive automatic saves are grouped into one line that says how many there are, such as **12 automatic saves**. Click the line to open the group and see each save.
+Alfred does not make automatic saves and does not list them. Only the `butler watch` command makes them, on a hidden branch, and only the command line can use them.
 
-Use `squash-autosave` on the command line to turn a group into one normal version. See [Every command](commands.html#squash-autosave).
+Saving a version, in Alfred or in the command line, removes the automatic saves of that branch. If you want to keep them, run `butler squash-autosave` in the command line before you save. It turns them into one normal version. See [Every command](commands.html#squash-autosave). The clinical profile refuses automatic saves.
 
 ### Reviews
 
-**Reviews** sits below the versions. It shows the reviews of the version you have selected, or **No reviews yet.** if there are none.
+**Reviews** sits below the versions. It shows all reviews until you click a version, and then the reviews of that version, or **No reviews yet.** if there are none. The buttons below appear only after you have clicked a version.
 
 To review a version, first write a **Message**, then press one of the buttons:
 
@@ -110,11 +110,11 @@ The section has these parts:
 - **The preview** shows the changes in a way that fits the file: paragraphs for a Word file, rows for a spreadsheet export. The preview cannot change your files.
 - **History of this file** lists the earlier versions of the file you selected, so you can see how it developed.
 
-The buttons above the file list work on the selected file:
+The buttons above the file list work on the selected file. The first two appear only when you picked the file from a version, not from **Changes**:
 
 | Button | What it does |
 | --- | --- |
-| **Save a copy of this version** | Saves a copy of this file from this version, and leaves your own file as it is. Use it when you want to keep the old version next to the new one. |
+| **Save a copy of this version** | Saves a copy of this file from this version in a new folder next to your project, named after your project folder followed by `restored` and the start of the version id, and leaves your own file as it is. Use it when you want to keep the old version next to the new one. |
 | **Go back to this version (replace)** | Replaces your file with the version you selected. Alfred asks first: *Replace the file with the older version? Your current changes to it are lost.* |
 | **Lock** | Marks the file as being edited by you, so others see it is taken. |
 | **Unlock** | Releases your lock. |
@@ -127,7 +127,7 @@ Do not use **Go back to this version (replace)** unless you are sure. If you wan
 
 **Branches** lists the lines of work in the folder. The branch you are on is marked **current**. If the folder has none yet, the screen says **This folder has no branches yet.**
 
-Each branch has two buttons:
+Each branch that you are not on has two buttons:
 
 | Button | What it does |
 | --- | --- |
@@ -163,7 +163,7 @@ Alfred can look for a newer version and install it. The controls are in **Settin
 
 | Control | What it does |
 | --- | --- |
-| **Check for updates automatically** | On by default. Each time Alfred opens, it checks once. When a newer version exists, a quiet banner at the top offers it. Close the banner to hide it; it comes back on the next start while the update is still there. Switch this off and Alfred stops checking. The same setting is used by Butler. |
+| **Check for updates automatically** | On by default. Each time Alfred opens, it checks once. When a newer version exists, a quiet banner at the top offers it. The banner has two buttons: **Download and install**, and **Later**, which hides it. It comes back on the next start while the update is still there. Switch this off and Alfred stops checking. The same setting is used by Butler. |
 | **Check now** | Checks at once. It shows the new version and its release notes, or says that Alfred is up to date. |
 | **Download and install** | Appears when a newer version exists. Nothing is downloaded or installed until you click it. A progress bar shows the download, and Alfred restarts when the new version is in place. |
 

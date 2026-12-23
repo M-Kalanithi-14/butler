@@ -154,12 +154,43 @@ try {
     await page.waitForSelector('#status li', { state: 'detached' }).catch(() => {});
     writeFileSync(path.join(demo, 'budget.csv'), 'item,cost\npaper,10\nink,25\nstamps,5\n');
     // WebView2 over CDP does not emit Playwright 'dialog' events, so stub confirm and count calls
-    await page.evaluate(() => { window.__c = 0; window.confirm = () => { window.__c++; return true; }; });
+    // async like the dialog plug-in (a synchronous stub hid the data-loss fault in 1.2.1); window.__a is the next answer
+    await page.evaluate(() => { window.__c = 0; window.__a = true; window.confirm = async () => { window.__c++; await new Promise((r) => setTimeout(r, 300)); return window.__a; }; });
     await nav('branches');
     await page.click('#branches li:has-text("main") button:first-of-type');
     await page.waitForSelector('#branches span[aria-current="true"]:has-text("main")');
     assert.equal(await page.evaluate(() => window.__c), 1, 'no carry confirm');
     assert(readFileSync(path.join(demo, 'budget.csv'), 'utf8').includes('stamps'));
+  });
+  await step('answer no to carry keeps branch and file', async () => {
+    const before = readFileSync(path.join(demo, 'budget.csv'));
+    await page.evaluate(() => { window.__c = 0; window.__a = false; });
+    await nav('branches');
+    await page.click('#branches li:has-text("experiment") button:first-of-type');
+    await sleep(1500);
+    assert.equal(await page.evaluate(() => window.__c), 1, 'carry question not asked');
+    assert(await page.isVisible('#branches span[aria-current="true"]:has-text("main")'), 'branch changed after no');
+    assert(readFileSync(path.join(demo, 'budget.csv')).equals(before), 'file changed after no');
+  });
+  await step('answer no to replace keeps file', async () => {
+    const f = path.join(demo, 'notes.md');
+    writeFileSync(f, 'unsaved work\n');
+    const before = readFileSync(f);
+    await nav('versions');
+    await page.click('#timeline > li > button >> nth=-1');
+    await page.waitForSelector('#files button');
+    await page.click('#files button:has-text("notes.md")');
+    await page.waitForSelector('#replace:visible');
+    await page.evaluate(() => { window.__c = 0; window.__a = false; });
+    await page.click('#replace');
+    await sleep(1500);
+    assert.equal(await page.evaluate(() => window.__c), 1, 'replace question not asked');
+    assert(readFileSync(f).equals(before), 'file replaced after no');
+    // yes: replaced only after the answer
+    await page.evaluate(() => { window.__a = true; });
+    await page.click('#replace');
+    await sleep(1500);
+    assert(!readFileSync(f).equals(before), 'file not replaced after yes');
   });
   await step('settings + dark theme', async () => {
     await nav('settings');

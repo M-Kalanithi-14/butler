@@ -142,9 +142,18 @@ async function pickFile(path, rev) {
   for (const h of hist) row(ul, h.message, () => pickFile(path, h.id), `${h.author} · ${when(h.time, h.tz_offset_min)}`);
 }
 
+// The dialog plug-in makes confirm() async: always await it. Only one question at a time; errors and a closed dialog mean "no".
+let asking = false;
+async function ask(text) {
+  if (asking) return false;
+  asking = true;
+  try { return (await confirm(text)) === true; } catch { return false; } finally { asking = false; }
+}
+
 async function restore(mode) {
-  if (mode === 'replace' && !confirm(state.T['restore.confirm'])) return;
-  const r = await call('restore', { rev: state.pick, path: state.file, mode });
+  const { pick: rev, file: path } = state; // read before the question, the user may click elsewhere meanwhile
+  if (mode === 'replace' && !(await ask(state.T['restore.confirm']))) return;
+  const r = await call('restore', { rev, path, mode });
   $('notice').textContent = `${state.T['restore.done']} ${r.to || r.restored.join(', ')}`;
   await refresh();
 }
@@ -181,7 +190,7 @@ async function showBranches() {
       const sw = document.createElement('button'); sw.textContent = state.T['branches.switch'];
       sw.onclick = guard(async () => {
         try { await call('switch', { name: b.name }); } catch (e) {
-          if (!/uncommitted|not committed/.test(String(e)) || !confirm(state.T['branches.carry'])) throw e;
+          if (!/uncommitted|not committed/.test(String(e)) || !(await ask(state.T['branches.carry']))) throw e;
           await call('switch', { name: b.name, carry: true });
         }
         await refresh(); await showBranches();
