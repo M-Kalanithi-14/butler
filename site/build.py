@@ -4,16 +4,49 @@ Run from the repository root: python site/build.py   (needs: pip install markdow
 The guide is built only from docs/releases/<slug>/ (frozen at each release, see docs/RELEASING.md).
 /docs/ is the newest release; /docs/<slug>/ is every release, the newest included.
 The build stops with an error when a page or image is missing, a link or anchor is broken,
-releases.json disagrees with site/updates/*.json, or text from the working-tree docs/guide would be used.
+releases.json disagrees with site/updates/*.json, a marker below is wrong, or text from the
+working-tree docs/guide would be used.
+
+Markdown extensions for the guide. All of them are plain Markdown or HTML comments, so GitHub shows
+the source readably. A marker sits on a line of its own, with a blank line before and after it.
+Markers inside a fenced code block are ignored. An unknown or unclosed marker stops the build with
+file:line.
+
+  > **Tip:** text          a green box with a lamp icon and the word "Tip"
+  > **Note:** text         a blue box with an info icon and the word "Note"
+  > **Careful:** text      a red box with a warning icon and the word "Careful"
+                           (more paragraphs in the same quote stay in the box)
+
+  <!-- steps -->           the ordered list right below becomes numbered step cards
+  1. First thing.
+  2. Second thing.         (indent code blocks by 4 spaces to keep them inside a step)
+
+  <!-- tabs -->            tabs. Each part starts with a "tab" marker; the label is the tab name.
+  <!-- tab: Alfred -->     The chosen tab is remembered for every page. Without JavaScript all
+  ...text for Alfred...    parts show, each under its label.
+  <!-- tab: Butler -->
+  ...text for Butler...
+  <!-- /tabs -->
+
+  ![Caption text](../img/shot.png)       an image alone in its paragraph becomes a framed figure; the
+  ![Alt text](../img/shot.png "Caption") title (or else the alt text) is the caption; click to enlarge
+
+  ```console               a command block: label "What you type" and a Copy button
+  ```text                  an output block: label "What you see", no Copy button
 """
 import datetime
+import difflib
 import html
 import json
 import re
 import shutil
+import struct
+import sys
 from pathlib import Path
 
 import markdown
+
+sys.dont_write_bytecode = True  # no __pycache__ in site/ when this file is imported by a test
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
@@ -22,14 +55,33 @@ RELEASES = ROOT / "docs" / "releases"
 BASE_URL = "https://m-kalanithi-14.github.io/butler/"
 GH = "https://github.com/M-Kalanithi-14/butler"
 
-# (file name in the frozen guide, output name, sidebar title), in reading order.
-DOCS = [
-    ("index.md", "index.html", "Start here"),
-    ("first-steps.md", "first-steps.html", "First steps"),
-    ("commands.md", "commands.html", "Every command"),
-    ("alfred.md", "alfred.html", "Alfred, screen by screen"),
+# Guide pages in reading order, by group: (output name, sidebar title, source names; the first one found is used).
+# A page that a release does not have is left out of that release. Pages for later releases are listed already.
+GROUPS = [
+    ("Start", [
+        ("index.html", "Start here", ("index.md",)),
+        ("what-is-version-control.html", "What is version control?", ("what-is-version-control.md",)),
+        ("install.html", "Install", ("install.md",)),
+        ("words.html", "Words used in this guide", ("words.md",)),
+    ]),
+    ("Alfred", [
+        ("alfred-first-steps.html", "First steps with Alfred", ("alfred-first-steps.md",)),
+        ("alfred.html", "Alfred, screen by screen", ("alfred.md",)),
+    ]),
+    ("Butler", [
+        ("terminal.html", "Using the terminal", ("terminal.md",)),
+        ("butler-first-steps.html", "First steps with Butler", ("butler-first-steps.md", "first-steps.md")),
+        ("commands.html", "Every command", ("commands.md",)),
+    ]),
+    ("Help", [
+        ("how-do-i.html", "How do I...?", ("how-do-i.md",)),
+        ("problems.html", "Fixing problems", ("problems.md",)),
+    ]),
 ]
-LINKMAP = {md: name for md, name, _ in DOCS}
+DEV_GROUP = "For developers"  # the JSON schemas of the release, closed by default
+LEGACY = {"first-steps.html": "butler-first-steps.html"}  # old addresses: a small redirect page is written
+LINKMAP = {src: out for _, items in GROUPS for out, _, srcs in items for src in srcs}
+PAGE_TITLE = {out: t for _, items in GROUPS for out, t, _ in items}
 THEME_BUTTON = (
     '<button class="theme" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle>'
     '<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>'
@@ -38,13 +90,12 @@ THEME_BUTTON = (
 )
 GH_LINK = "<a class=\"gh\" href=\"https://github.com/M-Kalanithi-14/butler\" aria-label=\"Source on GitHub\" title=\"Source on GitHub\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/></svg></a>"
 STAR_LINK = "<a class=\"star\" href=\"https://github.com/M-Kalanithi-14/butler\" aria-label=\"Star on GitHub\" title=\"Star Butler on GitHub\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.4l-5.87 3.18 1.12-6.54-4.75-4.63 6.56-.95z\"/></svg>Star</a>"
-MENU_BUTTON = "<button class=\"menu-btn\" type=\"button\" aria-label=\"Menu\" aria-expanded=\"false\" aria-controls=\"site-menu\" data-menu-toggle> <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg> </button>"
 
 # Runs before first paint so the page never flashes the wrong theme.
 THEME_SCRIPT = (
     "<script>(function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}"
     "if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}"
-    "document.documentElement.setAttribute('data-theme',t)})();</script>"
+    "document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.add('js')})();</script>"
 )
 
 
@@ -58,23 +109,44 @@ __EXTRA__
 __THEME_SCRIPT__
 <link rel="icon" href="__UP__favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="__UP__apple-touch-icon.png">
+<link rel="preload" href="__UP__fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="__UP__fonts/instrument-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="__UP__style.css">
-<noscript><style>@media (max-width:960px){.menu-btn{display:none}.nav{flex-wrap:wrap;height:auto;padding:8px 0}.nav-links{order:3;flex-basis:100%;position:static;display:flex;flex-wrap:wrap;gap:4px 20px;margin:0;padding:0;background:none;border:0;box-shadow:none;opacity:1;visibility:visible;transform:none}}</style></noscript>
+<link rel="stylesheet" href="__UP__guide.css">
 </head>
-<body>
+<body class="g">
 <a class="skip" href="#main">Skip to content</a>
-<header class="wrap"><nav class="nav" aria-label="Main">
-<a class="brand" href="__UP__"><img src="__UP__favicon.png" width="24" height="24" alt="">Butler</a>
-<div class="nav-links" id="site-menu"><a href="__UP__#formats">Formats</a><a href="__UP__#how">How it works</a><a href="__UP__#feedback">Ask us</a><a class="keep" href="__UP__docs/" aria-current="page">Guide</a></div>
-<div class="nav-tools">__GH____STAR____THEME_BUTTON____MENU__</div>
-</nav></header>
-<div class="wrap docs__ONE__">
+<header class="gbar"><div class="gbar-in">
+<button class="gmenu-btn" type="button" aria-expanded="false" aria-controls="guide-nav" data-guide-menu><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Guide menu</span></button>
+<a class="brand" href="__UP__"><img src="__UP__favicon.png" width="24" height="24" alt="">Butler<span class="brand-g">Guide</span></a>
+<nav class="gtop-links" aria-label="Main"><a href="__UP__">Home</a><a href="__UP__docs/" aria-current="page">Guide</a><a href="__UP__docs/releases.html">All releases</a><a href="__UP__#feedback">Ask us</a></nav>
+<div class="gbar-tools">
+<button class="gsearch-btn" type="button" aria-haspopup="dialog" data-search-open aria-label="Search the guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span class="gsearch-t">Search</span><kbd aria-hidden="true">/</kbd></button>
+__GH____THEME_BUTTON__
+</div>
+</div></header>
 """
-FOOT = """</div>
-<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
+FOOT = """<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
+<div class="sr" id="glive" role="status" aria-live="polite"></div>
 <script src="__UP__app.js" defer></script>
+<script src="__UP__guide.js" defer></script>
 </body></html>
 """
+SEARCH_DIALOG = (
+    '<dialog id="gsearch" class="gsearch" aria-label="Search the guide" data-index="{index}">'
+    '<div class="gs-top"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>'
+    '<input id="gs-q" type="search" role="combobox" aria-expanded="false" aria-controls="gs-list" aria-autocomplete="list" '
+    'autocomplete="off" spellcheck="false" placeholder="Search this guide" aria-label="Search this guide">'
+    '<button class="gs-x" type="button" data-search-close aria-label="Close search">Esc</button></div>'
+    '<p class="gs-msg" id="gs-msg" role="status">Type a word or two, such as commit or restore.</p>'
+    '<ul id="gs-list" role="listbox" aria-label="Search results"></ul></dialog>'
+)
+ICONS = {
+    "tip": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
+    "note": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
+    "careful": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.2v.01"/></svg>',
+}
+COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></svg>'
 
 
 ASK = (
@@ -98,7 +170,6 @@ def fill(text: str, up: str) -> str:
         .replace("__GH__", GH_LINK)
         .replace("__STAR__", STAR_LINK)
         .replace("__THEME_BUTTON__", THEME_BUTTON)
-        .replace("__MENU__", MENU_BUTTON)
         .replace("__UP__", up)
     )
 
@@ -205,7 +276,7 @@ def chooser(rels: list, latest: dict, cur: dict, page: str, here: str, pages: di
     return (
         '<details class="chooser"><summary><span class="k">Guide version</span>'
         f'<span class="v">{e(label(cur))}{tag}</span></summary>'
-        f'<ul>{"".join(items)}</ul><p class="all"><a href="{allr}">All releases, with downloads</a></p></details>'
+        f'<div class="pop"><ul>{"".join(items)}</ul><p class="all"><a href="{allr}">All releases, with downloads</a></p></div></details>'
     )
 
 
@@ -229,7 +300,7 @@ def update_box(latest: dict, winget: bool, here: str) -> str:
         )
     return (
         '<details class="upd" id="how-to-update"><summary><span class="k">How to update</span>'
-        f'<span class="v">to {e(label(latest))}</span></summary><ul>'
+        f'<span class="v">to {e(label(latest))}</span></summary><div class="pop"><ul>'
         "<li><strong>Alfred.</strong> Open Settings, then Updates, and choose Check now. "
         "If a newer version is there, choose Download and install. Alfred 1.2.0 and later can do this; "
         f'an older Alfred must be replaced with the <a href="{e(dl[0][1])}">new installer</a>.</li>'
@@ -247,7 +318,7 @@ def update_box(latest: dict, winget: bool, here: str) -> str:
         + "<li><strong>Download.</strong> "
         + " · ".join(f'<a href="{e(u)}">{e(n)}</a>' for n, u in dl)
         + f' · <a href="{allr}">All releases</a></li>'
-        "</ul></details>"
+        "</ul></div></details>"
     )
 
 
@@ -259,25 +330,37 @@ def old_note(rel: dict, latest: dict, page: str, here: str) -> str:
     )
 
 
-def sidebar(rel: dict, pages: dict, page: str) -> str:
-    out = ['<nav class="side" aria-label="Guide pages"><h2>Guide</h2><ul>']
-    for md, name, title in DOCS:
-        cur = ' aria-current="page"' if name == page else ""
-        out.append(f'<li><a href="{name}"{cur}>{e(title)}</a></li>')
-    out.append("</ul>")
+def sidebar(rel: dict, plan: list, page: str, up: str) -> str:
+    out = ['<nav class="gnav" id="guide-nav" aria-label="Guide pages"><button class="gnav-x" type="button" data-guide-menu aria-label="Close guide menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>']
+    for group, items in plan:
+        out.append(f'<p class="gnav-h">{e(group)}</p><ul>')
+        for name, title, _ in items:
+            cur = ' aria-current="page"' if name == page else ""
+            out.append(f'<li><a href="{name}"{cur}>{e(title)}</a></li>')
+        out.append("</ul>")
     schemas = sorted(p.name for p in (RELEASES / rel["slug"] / "schemas").glob("*.json"))
     if schemas:
-        out.append("<h2>Reference</h2><ul>" + "".join(f'<li><a href="schemas/{n}">{e(n)}</a></li>' for n in schemas) + "</ul>")
+        out.append(
+            f'<details class="gnav-dev"><summary>{e(DEV_GROUP)}</summary><ul>'
+            + "".join(f'<li><a href="schemas/{e(n)}">{e(n)}</a></li>' for n in schemas)
+            + "</ul></details>"
+        )
+    out.append(
+        '<p class="gnav-h gnav-site-h">This site</p><ul class="gnav-site">'
+        f'<li><a href="{up}">Home</a></li><li><a href="{up}docs/releases.html">All releases</a></li><li><a href="{up}#feedback">Ask us</a></li></ul>'
+    )
     out.append(f'<p class="side-ver">{e(label(rel))}</p></nav>')
     return "".join(out)
 
 
-def rewrite_links(body: str) -> str:
+def rewrite_links(body: str, present: set) -> str:
     def fix(m: re.Match) -> str:
         target = m.group(1)
         base = target.split("/")[-1].split("#")[0]
         if base not in LINKMAP:
             fail(f"unmapped Markdown link in the guide: {target}")
+        if LINKMAP[base] not in present:
+            fail(f"a guide page links to {target}, which this release does not have")
         return f'href="{LINKMAP[base]}' + (f'#{target.split("#")[1]}"' if "#" in target else '"')
 
     body = re.sub(r'href="([^"]*\.md(?:#[^"]*)?)"', fix, body)
@@ -285,34 +368,304 @@ def rewrite_links(body: str) -> str:
     return body.replace('src="../img/', 'src="img/')
 
 
-def page_html(title: str, up: str, extra: str, one: bool, inner: str, latest: dict) -> str:
-    head = HEAD.replace("{title}", e(title)).replace("__EXTRA__", extra).replace("__ONE__", " docs-one" if one else "")
+# ---- Markdown extensions (syntax: see the top of this file) ---------------------------------
+
+MARKER = re.compile(r"^<!--\s*(steps|tabs|/tabs|tab:\s*(.*?))\s*-->$")
+MARKER_WORDS = ("steps", "tabs", "tab", "/tabs", "/steps")
+COMMENT = re.compile(r"^<!--\s*(/?[A-Za-z]+):?")
+
+
+def near_marker(s: str) -> bool:
+    """True for a comment that is (or nearly is) one of our markers, such as <!-- tabss --> or <!-- STEPS -->."""
+    m = COMMENT.match(s)
+    if not m:
+        return False
+    w = m.group(1).lower()
+    return w in MARKER_WORDS or bool(difflib.get_close_matches(w, MARKER_WORDS, n=1, cutoff=0.8))
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def check_markers(text: str, name: str) -> None:
+    """Stop with file:line when a steps/tabs marker is unknown, misplaced or not closed."""
+    lines = text.splitlines()
+    fence = None
+    tabs_at = 0
+    parts = 0
+    seen: set = set()
+
+    def bad(n: int, msg: str) -> None:
+        fail(f"{name}:{n}: {msg}")
+
+    for i, raw in enumerate(lines, 1):
+        s = raw.strip()
+        m = FENCE.match(raw)
+        if m:
+            fence = None if fence and m.group(1)[0] == fence else (fence or m.group(1)[0])
+            continue
+        if fence:
+            continue
+        mk = MARKER.match(s) if near_marker(s) else None
+        if tabs_at and parts == 0 and s and not (mk and mk.group(1).startswith("tab:")):
+            bad(i, "text between <!-- tabs --> and the first <!-- tab: ... --> marker")
+        if not near_marker(s):
+            continue
+        if not mk:
+            bad(i, f"unknown marker {s!r}")
+        if (i > 1 and lines[i - 2].strip()) or (i < len(lines) and lines[i].strip()):
+            bad(i, "a marker needs a blank line before and after it")
+        kind = mk.group(1)
+        if kind == "steps":
+            nxt = next((x for x in lines[i:] if x.strip()), "")
+            if not re.match(r"\s*\d+[.)]\s", nxt):
+                bad(i, "<!-- steps --> must be followed by an ordered list (1. 2. 3.)")
+        elif kind == "tabs":
+            if tabs_at:
+                bad(i, f"<!-- tabs --> inside the tabs opened on line {tabs_at}")
+            tabs_at, parts, seen = i, 0, set()
+        elif kind == "/tabs":
+            if not tabs_at:
+                bad(i, "<!-- /tabs --> without <!-- tabs -->")
+            if parts == 0:
+                bad(i, "tabs without any <!-- tab: ... --> part")
+            tabs_at = 0
+        else:
+            lab = (mk.group(2) or "").strip()
+            if not tabs_at:
+                bad(i, "<!-- tab: ... --> outside <!-- tabs -->")
+            if not lab or lab in seen:
+                bad(i, "a tab needs its own, non-empty label")
+            seen.add(lab)
+            parts += 1
+    if tabs_at:
+        bad(tabs_at, "<!-- tabs --> is never closed with <!-- /tabs -->")
+    if fence:
+        bad(len(lines), "a code fence is never closed")
+
+
+def png_size(path: Path):
+    head = path.read_bytes()[:24] if path.is_file() else b""
+    return struct.unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def attr(tag: str, name: str) -> str:
+    m = re.search(rf'\b{name}="([^"]*)"', tag)
+    return m.group(1) if m else ""
+
+
+FENCED_IN_LIST = re.compile(r"^( +)(`{3,}|~{3,})(\w*)[ \t]*\n(.*?)\n\1\2[ \t]*$", re.S | re.M)
+
+
+def stash_fences(text: str):
+    """Python-Markdown ignores code fences that are indented (inside a step or a list). Swap them for
+    a token on a paragraph of its own; extend() puts the finished block back."""
+    blocks = []
+
+    def take(m: re.Match) -> str:
+        ind = m.group(1)
+        code = "\n".join(l[len(ind):] if l.startswith(ind) else l.lstrip() for l in m.group(4).split("\n"))
+        blocks.append((m.group(3), code))
+        return f"{ind}BTLRBLK{len(blocks) - 1}X"
+
+    return FENCED_IN_LIST.sub(take, text), blocks
+
+
+def extend(body: str, imgdir: Path, stash: list = ()) -> str:
+    """Turn the Markdown extension markers and the plain Markdown shapes into the guide's HTML."""
+    # steps: numbered cards
+    body = re.sub(r"<!-- steps -->\s*<ol>", '<ol class="steps">', body)
+
+    # tabs: all parts stay visible without JavaScript; guide.js adds the tab list and hides the others
+    counter = [0]
+
+    def tabs(m: re.Match) -> str:
+        counter[0] += 1
+        n = counter[0]
+        pieces = re.split(r"<!-- tab: (.*?) -->", m.group(1))
+        btns, panels = [], []
+        for k, (lab, text) in enumerate(zip(pieces[1::2], pieces[2::2])):
+            lab = lab.strip()
+            pid = f"tabs{n}-{k}"
+            sel = k == 0
+            btns.append(
+                f'<button type="button" role="tab" id="{pid}-tab" aria-controls="{pid}" aria-selected="{str(sel).lower()}" '
+                f'tabindex="{0 if sel else -1}" data-label="{e(lab)}">{e(lab)}</button>'
+            )
+            panels.append(
+                f'<div class="tabpanel{" sel" if sel else ""}" id="{pid}" role="tabpanel" aria-labelledby="{pid}-tab" tabindex="0" '
+                f'data-anchors="{" ".join(re.findall(r'\bid="([^"]+)"', text))}">'
+                f'<p class="tabhead">{e(lab)}</p>{text}</div>'
+            )
+        return f'<div class="tabs" data-tabs><div class="tablist" role="tablist">{"".join(btns)}</div>{"".join(panels)}</div>'
+
+    body = re.sub(r"<!-- tabs -->(.*?)<!-- /tabs -->", tabs, body, flags=re.S)
+
+    # Tip, Note, Careful. Quotes written one after the other with only a blank line between them
+    # form one Markdown quote, so each box is cut at its own marker.
+    def callout(word: str, text: str) -> str:
+        return (
+            f'<div class="callout {word.lower()}" role="note"><p class="callout-t">{ICONS[word.lower()]}<span>{word}</span></p>'
+            f'<div class="callout-b"><p>{text}</div></div>'
+        )
+
+    def quote(m: re.Match) -> str:
+        chunks = re.split(r"(?=<p><strong>(?:Tip|Note|Careful):</strong>)", m.group(1))
+        out = []
+        for c in chunks:
+            k = re.match(r"<p><strong>(Tip|Note|Careful):</strong>\s*(.*)", c, flags=re.S)
+            if k:
+                out.append(callout(k.group(1), k.group(2).rstrip()))
+            elif c.strip():
+                out.append(f"<blockquote>{c}</blockquote>")
+        return "".join(out)
+
+    body = re.sub(r"<blockquote>(\s*<p><strong>(?:Tip|Note|Careful):</strong>.*?)</blockquote>", quote, body, flags=re.S)
+
+    # an image alone in its paragraph: a framed figure that opens larger
+    def figure(m: re.Match) -> str:
+        tag = m.group(1)
+        src, alt, title = attr(tag, "src"), attr(tag, "alt"), attr(tag, "title")
+        cap = title or alt
+        size = png_size(imgdir / Path(src).name) if src.startswith("img/") else None
+        dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
+        shown_alt = alt if title else ""  # the caption already says it; do not read it twice
+        link_name = f' aria-label="Enlarge: {cap}"' if cap else ""
+        capt = f"<figcaption>{cap}</figcaption>" if cap else ""
+        return (
+            f'<figure class="shot"><a class="shot-link" href="{src}"{link_name}>'
+            f'<img src="{src}" alt="{shown_alt}"{dims} loading="lazy" decoding="async"></a>{capt}</figure>'
+        )
+
+    body = re.sub(r"<p>(<img [^>]*>)</p>", figure, body)
+
+    # code blocks, inline code, tables
+    def block_html(lang: str, code: str) -> str:
+        code = html.escape(code, quote=False)
+        pre = f'<pre tabindex="0"><code>{code}</code></pre>'
+        if lang == "console":
+            return (
+                f'<div class="cmd"><div class="cmd-h"><span>What you type</span>'
+                f'<button class="ccopy" type="button" aria-label="Copy these commands">{COPY_ICON}<span>Copy</span></button></div>{pre}</div>'
+            )
+        if lang == "text":
+            return f'<div class="cmd out"><div class="cmd-h"><span>What you see</span></div>{pre}</div>'
+        return pre
+
+    def block(m: re.Match) -> str:
+        return block_html(m.group(1), m.group(2))
+
+    parts = re.split(r"(<pre>.*?</pre>)", body, flags=re.S)
+    for k, seg in enumerate(parts):
+        if k % 2:
+            parts[k] = re.sub(r'<pre><code(?: class="language-(\w+)")?>(.*?)</code></pre>', block, seg, flags=re.S)
+        else:
+            seg = re.sub(r"<code>([^<]{1,40})</code>", r'<code class="nw">\1</code>', seg)
+            parts[k] = seg.replace("<table>", '<div class="tablewrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>').replace("</table>", "</table></div>")
+    return re.sub(r"<p>BTLRBLK(\d+)X</p>", lambda m: block_html(*stash[int(m.group(1))]), "".join(parts))
+
+
+def flat_toc(tokens: list) -> list:
+    out = []
+    for t in tokens:
+        if t["level"] in (2, 3):
+            out.append((t["level"], t["id"], t["name"]))
+        out += flat_toc(t.get("children", []))
+    return out
+
+
+def search_sections(raw: str, title: str) -> list:
+    """Split a page into (heading, anchor, plain text) at its h2 and h3 headings, for the search index."""
+    raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+    raw = re.sub(r'<a class="headerlink".*?</a>', "", raw)
+    raw = re.sub(r"<thead>.*?</thead>", "", raw, flags=re.S)  # column headings ("Option What it does") are noise in a snippet
+    bits = re.split(r'(<h[23] id="[^"]*">.*?</h[23]>)', raw, flags=re.S)
+
+    def plain(h: str) -> str:
+        return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip()
+
+    out = [(title, "", plain(bits[0]))]
+    for k in range(1, len(bits), 2):
+        out.append((plain(bits[k]), re.search(r'id="([^"]*)"', bits[k]).group(1), plain(bits[k + 1])))
+    return out
+
+
+def prev_next(plan: list, page: str) -> str:
+    flat = [(n, t) for _, items in plan for n, t, _ in items]
+    i = [n for n, _ in flat].index(page)
+    prev = f'<a class="pn-prev" rel="prev" href="{flat[i-1][0]}"><span>Previous</span>{e(flat[i-1][1])}</a>' if i else "<span></span>"
+    nxt = f'<a class="pn-next" rel="next" href="{flat[i+1][0]}"><span>Next</span>{e(flat[i+1][1])}</a>' if i + 1 < len(flat) else "<span></span>"
+    return f'<nav class="pn" aria-label="Previous and next page">{prev}{nxt}</nav>'
+
+
+def toc_html(toc: list) -> tuple:
+    if len(toc) < 2:
+        return "", ""
+    lis = "".join(f'<li class="l{lv}"><a href="#{e(i)}">{e(n)}</a></li>' for lv, i, n in toc)
+    return (
+        f'<aside class="gtoc" aria-label="On this page"><p class="gtoc-h">On this page</p><ul>{lis}</ul></aside>',
+        f'<details class="gtoc-inline"><summary>On this page</summary><ul>{lis}</ul></details>',
+    )
+
+
+def page_html(title: str, up: str, extra: str, inner: str, latest: dict, index_url: str) -> str:
+    head = HEAD.replace("{title}", e(title)).replace("__EXTRA__", extra)
     foot = FOOT.replace("__B__", latest["butler"]).replace("__A__", latest["alfred"])
-    return fill(head, up) + inner + fill(foot, up)
+    return fill(head, up) + inner + SEARCH_DIALOG.replace("{index}", index_url) + fill(foot, up)
 
 
-def render_release(rel: dict, latest: dict, rels: list, pages: dict, winget: bool, outdir: Path, here: str) -> None:
+def redirect_html(old: str, new: str, up: str) -> str:
+    # the script keeps the #section; the meta refresh and the link serve those without JavaScript
+    return (
+        f'<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Moved</title>'
+        f'<script>location.replace({json.dumps(new)}+location.hash)</script>'
+        f'<meta http-equiv="refresh" content="0;url={new}"><link rel="canonical" href="{new}"><meta name="robots" content="noindex"></head>'
+        f'<body><p>This page moved. <a href="{new}">Go to the new page</a>.</p></body></html>'
+    )
+
+
+def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str) -> None:
     up = "../" if here == "" else "../../"
     outdir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(RELEASES / rel["slug"] / "img", outdir / "img")
     shutil.copytree(RELEASES / rel["slug"] / "schemas", outdir / "schemas")
-    md = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists", "toc"])
-    for src, name, title in DOCS:
-        md.reset()
-        body = rewrite_links(md.convert(guide_source(rel, src)))
-        old = rel is not latest
-        canon = BASE_URL + "docs/" + ("" if name == "index.html" else name)
-        extra = f'<link rel="canonical" href="{canon}">' + ('\n<meta name="robots" content="noindex">' if old else "")
-        top = chooser(rels, latest, rel, name, here, pages) + (old_note(rel, latest, name, here) if old else update_box(latest, winget, here))
-        inner = (
-            f'<div class="docs-top">{top}</div>{sidebar(rel, pages, name)}'
-            f'<main id="main" class="prose">{body}{ASK}</main>'
-        )
-        suffix = f"{label(rel)} guide" if old else "Butler guide"
-        (outdir / name).write_text(page_html(f"{title} · {suffix}", up, extra, False, inner, latest), encoding="utf-8")
+    md = markdown.Markdown(
+        extensions=["tables", "fenced_code", "sane_lists", "toc"],
+        extension_configs={"toc": {"permalink": "#", "permalink_title": "Link to this section"}},
+    )
+    present = pages[rel["slug"]]
+    index = []
+    for group, items in plan:
+        for name, title, src in items:
+            text = guide_source(rel, src)
+            check_markers(text, f"docs/releases/{rel['slug']}/guide/{src}")
+            md.reset()
+            text, stash = stash_fences(text)
+            raw = md.convert(text)
+            toc = flat_toc(md.toc_tokens)
+            raw = rewrite_links(raw, present)
+            body = extend(raw, RELEASES / rel["slug"] / "img", stash)
+            for sec in search_sections(raw, title):
+                index.append([title, name, *sec])
+            old = rel is not latest
+            canon = BASE_URL + "docs/" + ("" if name == "index.html" else name)
+            extra = f'<link rel="canonical" href="{canon}">' + ('\n<meta name="robots" content="noindex">' if old else "")
+            top = chooser(rels, latest, rel, name, here, pages) + (old_note(rel, latest, name, here) if old else update_box(latest, winget, here))
+            side, inline = toc_html(toc)
+            body = body.replace("</h1>", f"</h1>{inline}", 1)
+            inner = (
+                f'<div class="glayout">{sidebar(rel, plan, name, up)}'
+                f'<main id="main" class="gmain"><div class="gtop docs-top">{top}</div>'
+                f'<article class="doc"><p class="eyebrow">{e(group)}</p>{body}</article>'
+                f"{prev_next(plan, name)}{ASK}</main>{side}</div>"
+            )
+            suffix = f"{label(rel)} guide" if old else "Butler guide"
+            (outdir / name).write_text(page_html(f"{title} · {suffix}", up, extra, inner, latest, "search.json"), encoding="utf-8")
+    for old_name, new_name in LEGACY.items():
+        if new_name in present:
+            (outdir / old_name).write_text(redirect_html(old_name, new_name, up), encoding="utf-8")
+    (outdir / "search.json").write_text(json.dumps({"version": label(rel), "entries": index}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def render_releases_page(rels: list, latest: dict) -> None:
+def render_releases_page(rels: list, latest: dict, plan: list) -> None:
     items = []
     for r in rels:
         links = "".join(f'<li><a href="{e(u)}">{e(n)}</a></li>' for n, u in downloads(r) + release_notes(r))
@@ -325,15 +678,15 @@ def render_releases_page(rels: list, latest: dict) -> None:
             f'<p><a class="btn btn-quiet" href="{guide}">Read the guide for this release</a></p></li>'
         )
     inner = (
-        '<main id="main" class="prose"><h1>All releases</h1>'
+        f'<div class="glayout">{sidebar(latest, plan, "", "../")}<main id="main" class="gmain"><article class="doc"><h1>All releases</h1>'
         "<p>Butler (the command line) and Alfred (the desktop window) have their own version numbers, "
         "so a release here is a pair. Each release has its own guide, kept as it was when that release was published. "
         'Most people should use the <a href="index.html">latest guide</a> and the newest files. '
         "Check a download with the SHA-256 sums on its release page.</p>"
-        f'<ol class="rels">{"".join(items)}</ol></main>'
+        f'<ol class="rels">{"".join(items)}</ol></article>{ASK}</main></div>'
     )
     extra = f'<link rel="canonical" href="{BASE_URL}docs/releases.html">'
-    (OUT / "docs" / "releases.html").write_text(page_html("All releases · Butler guide", "../", extra, True, inner, latest), encoding="utf-8")
+    (OUT / "docs" / "releases.html").write_text(page_html("All releases · Butler guide", "../", extra, inner, latest, "search.json"), encoding="utf-8")
 
 
 # ---- checks -------------------------------------------------------------------------------
@@ -375,32 +728,56 @@ def check_landing(latest: dict) -> None:
 
 # ---- main ---------------------------------------------------------------------------------
 
+def selftest() -> None:
+    """The build checks itself: redirect keeps the hash, tab anchors are listed, near-miss markers stop the build."""
+    assert "location.hash" in redirect_html("a.html", "b.html", "../"), "redirect page must copy the #section"
+    page = extend(markdown.markdown("<!-- tabs -->\n\n<!-- tab: A -->\n\n## One\n\n<!-- tab: B -->\n\n## Two\n\n<!-- /tabs -->", extensions=["toc"]), Path("."))
+    assert 'data-anchors="one"' in page and 'data-anchors="two"' in page, "tab panels must list their anchors"
+    for bad in ("<!-- tabss -->", "<!-- STEPS -->", "<!-- step -->", "<!-- Tab: A -->", "<!-- /tab -->"):
+        try:
+            check_markers(f"# T\n\n{bad}\n\ntext\n", "selftest.md")
+        except Fail:
+            continue
+        raise AssertionError(f"near-miss marker {bad} was accepted")
+    check_markers("# T\n\n<!-- table of options -->\n\ntext\n", "selftest.md")  # an ordinary comment stays allowed
+
+
 def main() -> None:
+    selftest()
     data = load_releases()
     rels = data["releases"]
     latest = rels[0]
     winget = data.get("winget") is True
-    pages = {}
+    pages, plans = {}, {}
     for r in rels:
-        pages[r["slug"]] = {name for md, name, _ in DOCS if (RELEASES / r["slug"] / "guide" / md).is_file()}
-        for md, name, _ in DOCS:
-            if name not in pages[r["slug"]]:
-                fail(f"page {md} is missing from release {r['slug']}")
+        gdir = RELEASES / r["slug"] / "guide"
+        known = {s for g in GROUPS for _, _, srcs in g[1] for s in srcs}
+        for p in sorted(gdir.glob("*.md")):
+            if p.name not in known:
+                fail(f"docs/releases/{r['slug']}/guide/{p.name} is not in the page list GROUPS in build.py")
+        plans[r["slug"]] = [
+            (g, [(o, t, next(s for s in srcs if (gdir / s).is_file())) for o, t, srcs in items if any((gdir / s).is_file() for s in srcs)])
+            for g, items in GROUPS
+        ]
+        plans[r["slug"]] = [(g, it) for g, it in plans[r["slug"]] if it]
+        pages[r["slug"]] = {o for _, it in plans[r["slug"]] for o, _, _ in it}
+        if "index.html" not in pages[r["slug"]]:
+            fail(f"page index.md is missing from release {r['slug']}")
     check_landing(latest)
 
     OUT.mkdir(exist_ok=True)
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
-    for f in ("index.html", "style.css", "favicon.png", "apple-touch-icon.png", "app.js", "reviews.json"):
+    for f in ("index.html", "style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
 
-    render_release(latest, latest, rels, pages, winget, OUT / "docs", "")  # the stable address
+    render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "")  # the stable address
     for r in rels:
-        render_release(r, latest, rels, pages, winget, OUT / "docs" / r["slug"], r["slug"])
-    render_releases_page(rels, latest)
+        render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"])
+    render_releases_page(rels, latest, plans[latest["slug"]])
     n = check_links()
     print("built", sum(1 for _ in OUT.rglob("*") if _.is_file()), "files in", OUT, f"({n} local links checked)")
 
