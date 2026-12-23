@@ -39,7 +39,7 @@
   function emptyCard() {
     var card = el('article', 'quote');
     card.appendChild(el('p', '', 'No reviews yet. Used Butler or Alfred on real work? Tell us what worked and what did not.'));
-    var a = el('a', 'quote-link', 'Send feedback, anonymously if you like');
+    var a = el('a', 'quote-link', 'Ask a question or share feedback');
     a.href = FORM; a.rel = 'noopener';
     card.appendChild(a);
     var g = el('a', 'quote-link', 'Or open a GitHub issue');

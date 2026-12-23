@@ -364,3 +364,6 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 .dl-links li{margin:0}
 .rel .btn{height:40px;font-size:14px}
 @media (max-width:640px){.chooser,.upd,.old-note{flex-basis:100%}}
+.ask{margin:48px 0 0;padding:16px 0 0;border-top:1px solid var(--line);font-size:14px;line-height:20px;color:var(--text-2)}
+.ask h2{font-size:16px;line-height:24px;margin:0 0 8px;border:0;padding:0}
+.ask p{margin:0 0 4px}
