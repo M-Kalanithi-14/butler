@@ -11,14 +11,15 @@
 One version history for every file in a project folder.
 
 > [!WARNING]
-> **Known problems in published versions.** The newest versions (Butler 1.1.0 and Alfred 1.2.2) have faults that are not repaired yet. Butler 1.2.0 and Alfred 1.3.0 will repair them.
+> **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair:
 >
-> - **Use `butler clone` and `butler pull` only with folders from people you trust.** A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project. This can start foreign programs on your computer. Butler 1.2.0 will repair this.
-> - **Do not use Butler or Alfred in a folder that is also a Git repository.** They also save the hidden `.git` folder, and an older `.git` can be put back when you change the branch or go back to an older version. Git can then lose its newest commits. Before you save the first version, make a file named `.butlerignore` with the line `.git/`. This does not help when `.git` is already saved in a version. Then keep a copy of `.git` in another place first.
-> - **A file name that changes only in letter case** (for example Report.txt to report.txt) on one branch: on Windows, after you change to a branch that has the other spelling, the file is missing in the folder. The saved version is not damaged. Run `butler status`, do not save a version, and run `butler restore <file>` to get the file back.
-> - **On Linux and macOS, a locked file can be changed by every user of the computer.** This concerns only programs that you built from the source code. After each `butler lock <file>`, run `chmod go-w <file>`.
+> - `butler clone` and `butler pull` from a harmful remote folder can place files in the hidden `.git` and `.butler` folders. This can start foreign programs on your computer.
+> - `butler gc` can delete saved versions when it cannot read the hidden folder `.butler/refs`.
+> - Butler and Alfred save the hidden `.git` folder, so Git can lose its newest commits.
+> - On Windows, a file whose name changed only in letter case can be missing after you change the branch.
+> - On Linux and macOS, a lock gives write permission to every user of the computer (only programs built from the source code).
 >
-> Older Alfred versions (1.0.0 to 1.2.1) also had faults that are repaired. Update to the newest versions. See the list of releases and the way to update: https://m-kalanithi-14.github.io/butler/docs/releases.html
+> **How to update:** run `butler update`, or in Alfred open Settings > Updates. Butler 1.0.0, Alfred 1.0.0 and Alfred 1.1.0 have no update function: [download the newest version](https://m-kalanithi-14.github.io/butler/#download). Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 
 **Butler** is the engine and the command line. **Alfred** is the desktop window that sits on top of it. Both are one Rust program family: Alfred calls the same engine as `butler`, in the same process.
 
@@ -28,9 +29,9 @@ Site and docs: https://m-kalanithi-14.github.io/butler/
 
 ```console
 $ butler commit -m "First draft of methods"
-[8df04a36ac63] 2 files, 8 new objects
+[b6207d2bb0ab] 2 files, 9 new objects
 $ butler milestone draft-1 -m "sent to supervisor"
-Milestone draft-1 at 8df04a36ac63
+Milestone draft-1 at b6207d2bb0ab
 
 # edit thesis.docx and samples.csv
 $ butler diff
@@ -45,7 +46,7 @@ modified thesis.docx (docx)
       + Results are reported as mean and SD.
 ```
 
-The session above is real output from the 0.1.0 build.
+The session above is real output from Butler 1.2.0. One reminder about locks is left out.
 
 ## Alfred
 
@@ -66,25 +67,39 @@ Alfred shows a folder's changes with an icon for each file type, saves versions,
 | --- | --- |
 | Formats | Adapters for docx, xlsx, pptx, pdf, images, DICOM, CSV, JSON, notebooks and text. Any other file is stored whole and shown as binary. [How each type is saved and compared](https://m-kalanithi-14.github.io/butler/file-types/). |
 | Storage | Content-defined chunks and a zip-aware chunker. Ten saves of a Word file with 750 KB of images, one word changed each time, take 1,387,376 bytes. Whole-file copies take 5,069,272. |
-| History | Commit, log, show, restore, branches, merge, milestones and tags. `fsck` checks the repository. |
+| History | Commit, log, show, restore, branches, merge, milestones and tags. `search` finds text in every version, also inside Word, Excel and PowerPoint files. `blame` shows who last changed each part. `graph` draws the branches as a picture. `fsck` checks the repository. |
+| Undo | `revert` undoes a version with a new one, `pick` copies one version from another branch, `stash` puts changes aside, `commit --amend` corrects the last version. `recover` puts the folder back after a stop part-way, for example a power cut. |
 | Sharing | Push and pull through a plain folder, with packs, advisory locks and `gc`. |
 | Research | `run` records a command with its inputs and outputs. Export PROV-O (JSON-LD or Turtle) and RO-Crate. |
 | Checked work | ed25519 signatures, reviews on a version, a clinical profile with a reason for change, a de-identification check and a hash-chained audit log. |
 | Leaving | `export git` writes a Git repository, with large files as LFS pointers. |
-| Autosave | `watch` saves to a hidden branch while you edit. `squash-autosave` turns the saves into one commit. |
-| Desktop app | Tauri window in English, Tamil and Hindi. It calls the same engine in the same process. |
+| Autosave | `watch` saves to a hidden branch while you edit. `autosaves` lists them and gets files back. Old ones are deleted after 30 days, or a time that you choose. `squash-autosave` turns the saves into one commit. |
+| Desktop app | Tauri window in English, Tamil and Hindi, with a guided tour, a merge screen and a branch graph. It calls the same engine in the same process. |
+| Updates | Butler and Alfred check for a new version and install only files with the project's signature. You choose: off, tell me, download, or install. |
 
 ## Install
 
-Get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.1.0 and Alfred 1.2.2:
+On Windows, one line in PowerShell installs Butler for you only, without administrator rights:
+
+```powershell
+irm https://m-kalanithi-14.github.io/butler/install.ps1 | iex
+```
+
+With Alfred too:
+
+```powershell
+& ([scriptblock]::Create((irm https://m-kalanithi-14.github.io/butler/install.ps1))) -Alfred
+```
+
+Or get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.2.0 and Alfred 1.3.0:
 
 | File | For |
 | --- | --- |
-| [`butler-1.1.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.1.0/butler-1.1.0-windows-x64.exe) | The `butler` command line, Windows x64 |
-| [`Alfred_1.2.2_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/Alfred_1.2.2_x64-setup.exe) | Alfred installer, Windows x64 |
-| [`Alfred_1.2.2_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/Alfred_1.2.2_x64_en-US.msi) | Alfred MSI package, Windows x64 |
-| [`SHA256SUMS.txt` (Butler)](https://github.com/M-Kalanithi-14/butler/releases/download/v1.1.0/SHA256SUMS.txt) | Checksums for the Butler file |
-| [`SHA256SUMS.txt` (Alfred)](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.2.2/SHA256SUMS.txt) | Checksums for the Alfred files |
+| [`Butler_1.2.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/Butler_1.2.0_x64-setup.exe) | Butler installer with a window, recommended, Windows x64 |
+| [`butler-1.2.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/butler-1.2.0-windows-x64.exe) | The `butler` command line as a plain program, Windows x64 |
+| [`Alfred_1.3.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.0/Alfred_1.3.0_x64-setup.exe) | Alfred installer, Windows x64 |
+| [`Alfred_1.3.0_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.0/Alfred_1.3.0_x64_en-US.msi) | Alfred MSI package, Windows x64 |
+| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/SHA256SUMS.txt) | Checksums for all files |
 
 Older versions are archived. Do not use them.
 
@@ -125,11 +140,14 @@ Every command prints an example with `--help`. Add `--json` for one JSON documen
 | Group | Commands |
 | --- | --- |
 | Basics | `init` `commit` `status` `log` `show` `diff` `restore` `config` `whoami` |
+| Find | `search` `blame` `graph` |
+| Undo | `revert` `pick` `stash` `recover` |
 | Branches | `branch` `switch` `merge` `resolve` `milestone` `tag` |
 | Remotes | `remote` `push` `pull` `clone` `lock` `unlock` `locks` `gc` `fsck` |
 | Research | `run` `rerun` `export prov` `export rocrate` `export git` |
 | Review | `keys` `verify` `review` `audit` `profile` |
-| Autosave | `watch` `squash-autosave` |
+| Autosave | `watch` `autosaves` `squash-autosave` |
+| Program | `update` `shell` `adapters` |
 
 ## Checks
 
@@ -143,16 +161,16 @@ cargo deny check
 
 ## Architecture
 
-A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objects, packs), `butler-chunker`, `butler-adapters` and `butler-adapter-proto` (file formats), `butler-remote`, `butler-prov`, `butler-policy`, `butler-types`, `butler-cli` (the `butler` binary) and `butler-gui` (Alfred, a Tauri app). See `SPEC.md` section 5.
+A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objects, packs), `butler-chunker`, `butler-adapters` and `butler-adapter-proto` (file formats), `butler-remote`, `butler-prov`, `butler-policy`, `butler-shell` (File Explorer menu), `butler-types`, `butler-cli` (the `butler` binary) and `butler-gui` (Alfred, a Tauri app). See `SPEC.md` section 5.
 
 ## Documents
 
-- `docs/guide/` is the beginner's guide: start with `index.md`, then `first-steps.md`, `commands.md` and `alfred.md`.
+- `docs/guide/` is the beginner's guide: start with `index.md`. `alfred-first-steps.md` and `butler-first-steps.md` take ten minutes each; `commands.md` and `alfred.md` explain everything. The same guide is on the [website](https://m-kalanithi-14.github.io/butler/docs/).
 - `site/` holds the public site. `python site/build.py` builds it into `site/dist`.
 
 ## Status
 
-Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
+The newest versions are Butler 1.2.0 and Alfred 1.3.0 (24 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. Still open: installers for Linux, the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
 
 ## Contributing
 
