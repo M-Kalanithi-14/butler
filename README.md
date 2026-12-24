@@ -13,13 +13,15 @@ One version history for every file in a project folder.
 > [!WARNING]
 > **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair:
 >
-> - `butler clone` and `butler pull` from a harmful remote folder can place files in the hidden `.git` and `.butler` folders. This can start foreign programs on your computer.
+> - `butler clone` and `butler pull` from a harmful remote folder can place files in the hidden `.git` folder. This can start foreign programs on your computer.
 > - `butler gc` can delete saved versions when it cannot read the hidden folder `.butler/refs`.
 > - Butler and Alfred save the hidden `.git` folder, so Git can lose its newest commits.
 > - On Windows, a file whose name changed only in letter case can be missing after you change the branch.
 > - On Linux and macOS, a lock gives write permission to every user of the computer (only programs built from the source code).
 >
 > **How to update:** run `butler update`, or in Alfred open Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Butler 1.0.0, Alfred 1.0.0 and Alfred 1.1.0 have no update function: [download the newest version](https://m-kalanithi-14.github.io/butler/#download). Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
+>
+> **Butler 1.0.0 to 1.2.0: use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.** A harmful shared folder can place files outside your project folder, or in the hidden `.butler` folder. This can start foreign programs on your computer. The next version of Butler will repair this. Alfred 1.1.0 and later are not affected.
 >
 > **Clinical profile, all versions up to Butler 1.2.0 and Alfred 1.3.0: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
 >

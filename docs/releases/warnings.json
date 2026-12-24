@@ -1,6 +1,32 @@
 {
   "warnings": [
     {
+      "id": "shared-folder-paths",
+      "title": "A harmful shared folder can place files outside your project",
+      "what": "`butler clone` and `butler pull` do not refuse every harmful file path. A shared folder that a harmful person has changed can place files outside your project folder, or in the hidden `.butler` folder. Such a file can start a foreign program on your computer. Our texts for Butler 1.2.0 said that all such paths are refused. That was wrong.",
+      "not_affected": "You, if you never use clone or pull, or use them only with folders that nobody else can change. In Alfred 1.1.0 and later, Get (pull) is switched off.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0"
+        ],
+        "alfred": [
+          "1.0.0"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": "1.1.0"
+      },
+      "planned": "The next version of Butler will repair this.",
+      "fix": [
+        "Use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.",
+        "If you have Alfred 1.0.0, do not use Get (pull) with a folder from somebody else. Download the newest Alfred.",
+        "Did you clone or pull from a folder that you do not trust? Look for files that you do not know beside and above your project folder. Do not open them."
+      ]
+    },
+    {
       "id": "audit-gaps",
       "title": "In the clinical profile, the audit log misses some actions",
       "what": "In projects with the clinical profile, Butler and Alfred write each important action into the audit log. These actions leave no line there: delete a tag or a milestone, rename a branch, change to another branch, a merge that only moves the branch forward, get and send versions (pull and push), and stash and restore changes. `butler audit verify` still says that the log is intact, because it checks only the lines that are there.",
@@ -60,8 +86,8 @@
     },
     {
       "id": "untrusted-remote",
-      "title": "Clone and pull only from people you trust",
-      "what": "`butler clone` and `butler pull` did not check the file paths in a remote folder. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project, for example a Git hook. Git then starts that program at your next Git command. The repaired version checks every path before it writes, refuses such a version and changes nothing.",
+      "title": "Clone and pull can place files in the .git folder",
+      "what": "`butler clone` and `butler pull` did not check for the hidden `.git` folder. A harmful remote folder can place files there, for example a Git hook. Git then starts that program at your next Git command. Butler 1.2.0 and later leave such files out.",
       "not_affected": "You, if you never use clone or pull, or use them only with your own folders. In Alfred 1.1.0 and later, Get (pull) is switched off.",
       "affected": {
         "butler": [
