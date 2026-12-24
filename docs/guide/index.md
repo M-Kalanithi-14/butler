@@ -62,3 +62,5 @@ You should see `butler 1.1.0`.
 - [First steps](first-steps.html) walks through a first project in about ten minutes.
 - [Every command](commands.html) lists every `butler` command and option, each with an example.
 - [Alfred, screen by screen](alfred.html) explains each part of the window.
+
+> **Note:** Which file types Butler reads inside, and how each kind of file is saved: see [File types](https://m-kalanithi-14.github.io/butler/file-types/).

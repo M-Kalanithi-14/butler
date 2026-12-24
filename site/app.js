@@ -7,27 +7,112 @@
   var ISSUE = 'https://github.com/M-Kalanithi-14/butler/issues/new?template=feedback.yml';
   var FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdRWFoRvF4u3Csy8uVrl1GZpuF95JDZNZMysz8Any_ON_uItg/viewform';
 
-  // Theme. The inline script in <head> sets data-theme before first paint; this keeps the buttons in step.
+  // Theme: System -> Light -> Dark -> System. System = no saved choice. The head script sets data-theme and data-mode before first paint.
   var toggles = [].slice.call(document.querySelectorAll('[data-theme-toggle]'));
-  function paint(theme) {
-    root.setAttribute('data-theme', theme);
-    toggles.forEach(function (b) { b.setAttribute('aria-pressed', String(theme === 'dark')); });
-  }
+  var NEXT = { system: 'light', light: 'dark', dark: 'system' };
   function stored() {
-    try { var v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' ? v : null; } catch (e) { return null; }
+    try { var v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' ? v : 'system'; } catch (e) { return 'system'; }
   }
-  paint(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+  var mode = stored();
+  function paint() {
+    root.setAttribute('data-mode', mode);
+    root.setAttribute('data-theme', mode === 'system' ? (scheme.matches ? 'dark' : 'light') : mode);
+    var name = 'Theme: ' + mode.charAt(0).toUpperCase() + mode.slice(1);
+    toggles.forEach(function (b) { b.setAttribute('aria-label', name); b.title = name; });
+  }
+  paint();
   toggles.forEach(function (b) {
     b.addEventListener('click', function () {
-      var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('theme', next); } catch (e) { /* private mode: the choice lasts for this page only */ }
-      paint(next);
+      mode = NEXT[mode];
+      try { if (mode === 'system') localStorage.removeItem('theme'); else localStorage.setItem('theme', mode); } catch (e) { /* private mode: the choice lasts for this page only */ }
+      paint();
       b.classList.remove('squash'); void b.offsetWidth; b.classList.add('squash');
     });
     b.addEventListener('animationend', function () { b.classList.remove('squash'); });
   });
-  // Without a saved choice, follow the system setting as it changes.
-  scheme.addEventListener('change', function (e) { if (!stored()) paint(e.matches ? 'dark' : 'light'); });
+  // System follows the computer as it changes; another tab's choice is taken over.
+  scheme.addEventListener('change', function () { if (mode === 'system') paint(); });
+  window.addEventListener('storage', function (e) { if (e.key === 'theme' || e.key === null) { mode = stored(); paint(); } });
+
+  // The file-type band: two rows, coupled. One position x drives both (row 1 = x, row 2 = -x, each wrapped at its own loop length), so they
+  // roll at the same speed in opposite directions and a pull on either row moves the other the same distance the other way.
+  // The mouse resting on it for 500 ms stops it, leaving starts it again, keyboard focus stops it. A press with less than 5 px of
+  // movement is a click and opens the pages; a pull never does. Only transform moves, from one rAF loop that sleeps out of view.
+  var band = document.querySelector('[data-band]');
+  if (band) {
+    var rest = 0, pulling = false, press = null, swallow = false, swallowT = 0;
+    var calm = window.matchMedia('(prefers-reduced-motion: no-preference)');
+    var masks = [].slice.call(band.querySelectorAll('.band-mask'));
+    var widths = [], x = 0, BASE = -45, vel = BASE, run = false, last = 0, raf = 0, shown = false;
+    var measure = function () { widths = masks.map(function (m) { return m.querySelector('.band-track').offsetWidth; }); };
+    var paint = function () {
+      masks.forEach(function (m, i) {
+        var w = widths[i], v = i ? -x : x;
+        if (w) m.style.setProperty('--x', (((v % w) + w) % w - w) + 'px');
+      });
+    };
+    var paused = function () { return pulling || press || band.getAttribute('data-rest') === 'true' || band.matches(':focus-visible'); };
+    var frame = function (t) {
+      raf = 0;
+      if (!run) return;
+      var dt = Math.min((t - last) / 1000, 0.05);
+      last = t;
+      if (!pulling) {
+        vel += (BASE - vel) * (1 - Math.exp(-dt * 3)); // a run-out after a pull settles to the calm speed
+        if (!paused()) x += vel * dt;
+        paint();
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    var start = function () {
+      if (run || !shown || document.hidden || !calm.matches) return;
+      run = true; last = performance.now(); measure(); raf = requestAnimationFrame(frame);
+    };
+    var stop = function () { run = false; if (raf) cancelAnimationFrame(raf); raf = 0; };
+    if (window.IntersectionObserver) new IntersectionObserver(function (en) { shown = en[0].isIntersecting; shown ? start() : stop(); }).observe(band);
+    document.addEventListener('visibilitychange', function () { document.hidden ? stop() : start(); });
+    calm.addEventListener('change', function () { calm.matches ? start() : stop(); });
+    window.addEventListener('resize', measure);
+
+    band.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse' && !pulling) rest = setTimeout(function () { band.setAttribute('data-rest', 'true'); }, 500); });
+    band.addEventListener('pointerleave', function () { clearTimeout(rest); band.removeAttribute('data-rest'); if (!pulling) press = null; }); // a press that leaves before it is a pull ends (a captured pull does not leave)
+    band.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !calm.matches) return;
+      swallow = false; clearTimeout(swallowT);
+      var row = e.target.closest('.band-row');
+      press = { id: e.pointerId, x0: e.clientX, lastX: e.clientX, lastT: e.timeStamp, v: 0, sign: row && row === masks[1].parentNode ? -1 : 1 };
+    });
+    band.addEventListener('pointermove', function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      if (!(e.buttons & 1)) { if (pulling) release(e); else press = null; return; } // the main button is no longer held
+      if (!pulling) {
+        if (Math.abs(e.clientX - press.x0) < 5) return;
+        pulling = true; swallow = true;
+        band.setPointerCapture(e.pointerId);
+        band.classList.add('band-pulling');
+        clearTimeout(rest); band.removeAttribute('data-rest');
+        press.lastX = press.x0; // the pulled row follows the pointer from where it was pressed
+      }
+      var d = (e.clientX - press.lastX) * press.sign, dt = Math.max(e.timeStamp - press.lastT, 1);
+      x += d;
+      press.v = 0.7 * press.v + 0.3 * (d / dt * 1000);
+      press.lastX = e.clientX; press.lastT = e.timeStamp;
+      paint();
+    });
+    var release = function (e) {
+      if (!press || e.pointerId !== press.id || (e.type === 'lostpointercapture' && e.target !== band)) return; // touch captures to the tile first: that release bubbles here
+      var p = press; press = null;
+      if (!pulling) return;
+      pulling = false;
+      band.classList.remove('band-pulling');
+      if (band.hasPointerCapture(p.id)) band.releasePointerCapture(p.id);
+      vel = e.type === 'pointerup' && e.timeStamp - p.lastT < 80 ? Math.max(-1200, Math.min(1200, p.v)) : BASE;
+      clearTimeout(swallowT); swallowT = setTimeout(function () { swallow = false; }, 500); // the click that follows a pull is dropped; a new press clears the flag too
+    };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { band.addEventListener(n, release); });
+    band.addEventListener('click', function (e) { if (swallow) { e.preventDefault(); e.stopPropagation(); swallow = false; } }, true);
+    band.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
 
   // Reviews: reviews.json is the only source. Text is set with textContent; links must be https.
   function el(tag, cls, text) {

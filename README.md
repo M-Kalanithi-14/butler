@@ -63,7 +63,7 @@ Alfred shows a folder's changes with an icon for each file type, saves versions,
 
 | Area | What you get |
 | --- | --- |
-| Formats | Adapters for docx, xlsx, pptx, pdf, images, DICOM, CSV, JSON, notebooks and text. Any other file is stored whole and shown as binary. |
+| Formats | Adapters for docx, xlsx, pptx, pdf, images, DICOM, CSV, JSON, notebooks and text. Any other file is stored whole and shown as binary. [How each type is saved and compared](https://m-kalanithi-14.github.io/butler/file-types/). |
 | Storage | Content-defined chunks and a zip-aware chunker. Ten saves of a Word file with 750 KB of images, one word changed each time, take 1,387,376 bytes. Whole-file copies take 5,069,272. |
 | History | Commit, log, show, restore, branches, merge, milestones and tags. `fsck` checks the repository. |
 | Sharing | Push and pull through a plain folder, with packs, advisory locks and `gc`. |
