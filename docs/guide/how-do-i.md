@@ -281,7 +281,7 @@ A clone makes **one** local branch: the branch that was current in the backup. O
 
 <!-- /tabs -->
 
-> **Careful:** Clone and pull only from a place that you trust. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project. This can start foreign programs on your computer.
+> **Careful:** Clone and pull only from a place that you trust. A harmful shared folder can place files outside your project, or in the hidden `.butler` folder. This can start foreign programs on your computer.
 
 ## Share your work with someone else
 

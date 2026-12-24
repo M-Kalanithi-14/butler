@@ -5,6 +5,8 @@
 >
 > Update with `butler update`, or in Alfred with Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 >
+> **Butler 1.0.0 to 1.2.0: use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.** A harmful shared folder can place files outside your project folder, or in the hidden `.butler` folder. This can start foreign programs on your computer. The next version of Butler will repair this. Alfred 1.1.0 and later are not affected.
+>
 > **Clinical profile, all versions up to Butler 1.2.0 and Alfred 1.3.0: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
 >
 > **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.0.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
@@ -12,7 +14,7 @@
 ## Butler 1.2.0 and Alfred 1.3.0 (2026-12-24)
 
 ### Security
-- A harmful remote folder could place files in the hidden `.git` and `.butler` folders of a project through `butler clone` and `butler pull` (Butler 1.0.0 and 1.1.0; in Alfred only Get in 1.0.0). A file placed there, for example a Git hook, can start a foreign program. Butler now checks every path before it writes, refuses such versions and changes nothing. This also covers short names of Windows (`GIT~1`), other spellings and links.
+- A harmful remote folder could place files in the hidden `.git` folder of a project through `butler clone` and `butler pull` (Butler 1.0.0 and 1.1.0; in Alfred only Get in 1.0.0). A file placed there, for example a Git hook, can start a foreign program. Butler now leaves such files out. This also covers short names of Windows (`GIT~1`), other spellings and links. Correction of 2026-12-24: this entry said that `.butler` is covered too, and that every path is checked. That was wrong; see the warning above.
 - On Linux and macOS, `butler lock` gave write permission to all users of the computer. Now only the owner of the file gets it. This concerned only programs built from the source code.
 
 ### Added in both programs

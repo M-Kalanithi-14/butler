@@ -43,7 +43,7 @@ This page lists what is new in Butler 1.2.0 and Alfred 1.3.0, compared with Butl
 - **Folders of other systems.** Butler no longer saves or writes `.git`, `.hg` or `.svn` folders. See [A Butler folder inside a Git folder](problems.md#a-butler-folder-inside-a-git-folder).
 - **Names that differ only in letter case** are refused. See [Two names that differ only in letter case](problems.md#two-names-that-differ-only-in-letter-case).
 - **An empty message is refused.** `butler commit --amend` now names the changed files that go into the version.
-- **Clone and pull are safer.** A harmful remote folder could place files in the hidden `.git` and `.butler` folders of your project, and so start foreign programs. Butler now refuses such versions and writes nothing. Still use only folders from people that you trust: the documents in them can be harmful too.
+- **Clone and pull are safer.** A harmful shared folder could place files in the hidden `.git` folder of your project, and so start foreign programs. Butler now leaves such files out. It does not refuse every harmful path yet: use only shared folders where you trust every person who can change them.
 - **Clean-up is safer.** `butler gc` stops and deletes nothing when it cannot read the list of branches.
 - **Alfred saves only to the branch that it shows.** If another window or a command changed the branch, Alfred tells you first and keeps your message.
 - **Locks on Linux and macOS.** `butler lock` gave write permission to all users of the computer. Now only you get it.
