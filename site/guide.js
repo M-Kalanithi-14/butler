@@ -133,7 +133,7 @@
   all('.ccopy').forEach(function (b) {
     var t = b.querySelector('span');
     b.addEventListener('click', function () {
-      var text = b.closest('.cmd').querySelector('pre').textContent.replace(/\n$/, '');
+      var pre = b.closest('.cmd').querySelector('pre'), text = pre.hasAttribute('data-exact') ? pre.textContent : pre.textContent.replace(/\n$/, '');
       function done() { t.textContent = 'Copied'; say('Copied to the clipboard'); setTimeout(function () { t.textContent = 'Copy'; }, 1800); }
       function fallback() {
         var ta = el('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-999px';

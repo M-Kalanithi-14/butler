@@ -84,7 +84,7 @@ GROUPS = [
         ("problems.html", "Fixing problems", ("problems.md",)),
     ]),
 ]
-DEV_GROUP = "For developers"  # the JSON schemas of the release, closed by default
+DEV_GROUP = "For developers"  # one generated page, "JSON output": the schema files of the release in text boxes (json_output)
 LEGACY = {"first-steps.html": "butler-first-steps.html"}  # old addresses: a small redirect page is written
 LINKMAP = {src: out for _, items in GROUPS for out, _, srcs in items for src in srcs}
 PAGE_TITLE = {out: t for _, items in GROUPS for out, t, _ in items}
@@ -504,13 +504,6 @@ def sidebar(rel: dict, plan: list, page: str, up: str) -> str:
             cur = ' aria-current="page"' if name == page else ""
             out.append(f'<li><a href="{name}"{cur}>{e(title)}</a></li>')
         out.append("</ul>")
-    schemas = sorted(p.name for p in (RELEASES / rel["slug"] / "schemas").glob("*.json"))
-    if schemas:
-        out.append(
-            f'<details class="gnav-dev"><summary>{e(DEV_GROUP)}</summary><ul>'
-            + "".join(f'<li><a href="schemas/{e(n)}">{e(n)}</a></li>' for n in schemas)
-            + "</ul></details>"
-        )
     out.append(
         '<p class="gnav-h gnav-site-h">This site</p><ul class="gnav-site">'
         f'<li><a href="{up}">Home</a></li><li><a href="{up}docs/releases.html">All releases</a></li><li><a href="{up}#feedback">Ask us</a></li></ul>'
@@ -820,6 +813,53 @@ def redirect_html(old: str, new: str, up: str) -> str:
     )
 
 
+JSON_PAGE = ("json-output.html", "JSON output")
+# One plain sentence per schema file, by file name; a file without one fails the build, so a new file is not forgotten.
+# The heading is the file's own "title" unless a plain heading is given here.
+JSON_TEXT = {
+    "autosaves.schema.json": (None, "Lists the automatic saves that Butler made while you worked."),
+    "blame.schema.json": (None, "Shows, for each line, row or paragraph of a file, which version last changed it."),
+    "changeset.schema.json": (
+        "butler diff --json",
+        "Describes what changed in one file: each change with its place. This is the answer of butler diff --json for every file, "
+        "and the answer an add-on sends back when Butler asks it to compare two versions of a file.",
+    ),
+    "graph.schema.json": (None, "Gives the branches and merges as data: one row for each version, the lane it sits in and the lines that join the lanes."),
+    "search.schema.json": (None, "Lists the changes that added or removed the text you searched for, each with its version, file and place."),
+    "status.schema.json": (None, "Tells what changed in the project folder since the last version: new, changed, deleted and renamed files, and the branch you are on."),
+}
+
+
+def json_output(rel: dict) -> tuple:
+    """The page "JSON output": every schema file of this release in a text box with the guide's Copy button.
+    The box holds the file as it is (escaped), read now, so it cannot differ from the published file."""
+    files = sorted((RELEASES / rel["slug"] / "schemas").glob("*.json"))
+    secs, toc = [], []
+    for p in files:
+        if p.name not in JSON_TEXT:
+            fail(f"build.py: {p.name} of release {rel['slug']} has no sentence in JSON_TEXT")
+        text = p.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        heading, sentence = JSON_TEXT[p.name]
+        heading = heading or json.loads(text)["title"]
+        sid = p.name.split(".")[0]
+        toc.append((2, sid, heading))
+        secs.append(
+            f'<h2 id="{sid}">{e(heading)}</h2><p>{e(sentence)}</p>'
+            f'<div class="cmd jbox"><div class="cmd-h"><span>{e(p.name)}</span>'
+            f'<button class="ccopy" type="button" aria-label="Copy {e(p.name)}">{COPY_ICON}<span>Copy</span></button></div>'
+            f'<pre tabindex="0" role="region" aria-label="{e(p.name)}, scrolls" data-exact><code>{html.escape(text, quote=False)}</code></pre></div>'
+        )
+    body = (
+        "<h1>JSON output</h1>"
+        "<p>This page is for people who write a script or an add-on. If you only use Butler or Alfred, you can skip it.</p>"
+        "<p>Many commands print their answer as JSON when you add <code>--json</code>. JSON is plain text that a program can read. "
+        "Each box below describes the shape of one answer: the fields, their types and which of them are always there (a JSON Schema). "
+        "The boxes hold the files of this release as they are published. A tool that needs a web address finds them in the <code>schemas</code> folder next to this page.</p>"
+        + "".join(secs)
+    )
+    return body, toc
+
+
 def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str, ws: list) -> None:
     up = "../" if here == "" else "../../"
     outdir.mkdir(parents=True, exist_ok=True)
@@ -834,14 +874,18 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
     index = []
     for group, items in plan:
         for name, title, src in items:
-            text = guide_source(rel, src)
-            check_markers(text, f"docs/releases/{rel['slug']}/guide/{src}")
-            md.reset()
-            text, stash = stash_fences(text)
-            raw = md.convert(text)
-            toc = flat_toc(md.toc_tokens)
-            raw = rewrite_links(raw, present)
-            body = extend(raw, RELEASES / rel["slug"] / "img", stash)
+            if src is None:  # the generated page "JSON output"
+                body, toc = json_output(rel)
+                raw = re.sub(r'<div class="cmd jbox">.*?</pre></div>', "", body, flags=re.S)  # the boxes are not searched
+            else:
+                text = guide_source(rel, src)
+                check_markers(text, f"docs/releases/{rel['slug']}/guide/{src}")
+                md.reset()
+                text, stash = stash_fences(text)
+                raw = md.convert(text)
+                toc = flat_toc(md.toc_tokens)
+                raw = rewrite_links(raw, present)
+                body = extend(raw, RELEASES / rel["slug"] / "img", stash)
             for sec in search_sections(raw, title):
                 index.append([title, name, *sec])
             old = rel is not latest
@@ -1384,6 +1428,8 @@ def main() -> None:
             for g, items in GROUPS
         ]
         plans[r["slug"]] = [(g, it) for g, it in plans[r["slug"]] if it]
+        if any((RELEASES / r["slug"] / "schemas").glob("*.json")):
+            plans[r["slug"]].append((DEV_GROUP, [(JSON_PAGE[0], JSON_PAGE[1], None)]))
         pages[r["slug"]] = {o for _, it in plans[r["slug"]] for o, _, _ in it}
         if "index.html" not in pages[r["slug"]]:
             fail(f"page index.md is missing from release {r['slug']}")
