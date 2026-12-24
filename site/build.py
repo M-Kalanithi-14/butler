@@ -329,7 +329,7 @@ def warn_box(rel: dict, latest: dict, w: dict, up: str) -> str:
     prods = applies(rel, w)
     aff = ". ".join(f"{p.title()} {', '.join(w['affected'][p])}" for p in PRODUCTS if w["affected"][p])
     out = [
-        f'<section class="old-note warn" aria-label="Warning: {e(w["title"])}"><p class="warn-t"><strong>Warning: {e(w["title"])}</strong></p>',
+        f'<section class="old-note warn" aria-label="Warning: {e(w["title"])}"><p class="warn-t"><svg class="warn-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg><strong>Warning: {e(w["title"])}</strong></p>',
         f'<p>{code(w["what"])}</p><p><strong>Not affected:</strong> {code(w["not_affected"])}</p>',
         f"<p><strong>Affected versions:</strong> {e(aff)}.</p>",
     ]

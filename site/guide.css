@@ -294,6 +294,7 @@ html[data-theme=dark] .shot .td{display:block}
   .tabpanel,.tabhead{display:block!important}
   .cmd,.cmd pre,pre,.callout,.tabpanel,.doc ol.steps>li{background:#fff!important;color:#000!important;border:1px solid #888;break-inside:avoid}
   .cmd-h{color:#000;border-color:#888}
+  .old-note.warn{background:#fff;color:#000;border:1px solid #000}.warn .warn-t{color:#000}
   .doc a{color:#000;text-decoration:underline}
   .shot{break-inside:avoid}
   .shot .tl{display:block!important}.shot .td{display:none!important}
