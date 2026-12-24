@@ -159,7 +159,7 @@ impl T {
         k.set_value("DisplayVersion", &ver).unwrap();
         k.set_value("InstallLocation", &loc).unwrap();
     }
-    /// The changed copy. `fill`: false leaves the placeholders of the real script.
+    /// The changed copy. `fill`: false gives the placeholders that stand in the script before a release.
     fn script(&self, fill: bool) -> PathBuf {
         let mut s = std::fs::read_to_string(SCRIPT).unwrap();
         let uk = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Butler";
@@ -179,14 +179,21 @@ impl T {
             "https://github.com/M-Kalanithi-14/butler/releases/download",
             &format!("http://127.0.0.1:{}", self.srv.port),
         );
-        if fill {
-            let bsha = self.bsha.clone().unwrap_or_else(|| sha(&self.exe));
-            s = s
-                .replace("@BUTLER_VERSION@", &self.bv)
-                .replace("@BUTLER_SHA256@", &bsha);
-            s = s
-                .replace("@ALFRED_VERSION@", "2.0.0")
-                .replace("@ALFRED_SHA256@", &sha(&self.exe));
+        // The release fills in the real values, so set them whatever they are now.
+        let (bsha, asha) = (
+            self.bsha.clone().unwrap_or_else(|| sha(&self.exe)),
+            sha(&self.exe),
+        );
+        for (name, value, empty) in [
+            ("BV", self.bv.as_str(), "@BUTLER_VERSION@"),
+            ("BSHA", &bsha, "@BUTLER_SHA256@"),
+            ("AV", "2.0.0", "@ALFRED_VERSION@"),
+            ("ASHA", &asha, "@ALFRED_SHA256@"),
+        ] {
+            let start = format!("${name} = '");
+            let from = s.find(&start).expect(name) + start.len();
+            let to = from + s[from..].find('\'').expect(name);
+            s.replace_range(from..to, if fill { value } else { empty });
         }
         assert!(
             !s.contains("HKLM:") && !s.contains("github.com"),
