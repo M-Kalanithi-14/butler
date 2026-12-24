@@ -447,7 +447,10 @@ fn an_empty_garbled_or_cut_journal_is_explained_and_discard_is_the_way_out() {
     let moved = std::path::PathBuf::from(j["moved_to"].as_str().unwrap());
     assert!(moved.is_dir() && j["kept_folders"] == 1, "{j}");
     assert!(
-        moved.parent() == d.parent() || moved.starts_with(d.join(".butler")),
+        // canonical: a temp folder can have a short name too (RUNNER~1)
+        moved.parent().unwrap().canonicalize().unwrap()
+            == d.parent().unwrap().canonicalize().unwrap()
+            || moved.starts_with(d.join(".butler")),
         "{moved:?}"
     );
     assert!(

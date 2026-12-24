@@ -8,6 +8,7 @@ permissions:
 jobs:
   check:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
@@ -19,8 +20,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --all
-      - run: cargo test -p butler-cli --features test-hooks
+      - run: cargo test --all --no-fail-fast
+      - run: cargo test -p butler-cli --features test-hooks --no-fail-fast
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny check
       - run: cargo deny --manifest-path crates/butler-gui/src-tauri/Cargo.toml check licenses
