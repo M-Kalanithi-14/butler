@@ -89,7 +89,8 @@ LEGACY = {"first-steps.html": "butler-first-steps.html"}  # old addresses: a sma
 LINKMAP = {src: out for _, items in GROUPS for out, _, srcs in items for src in srcs}
 PAGE_TITLE = {out: t for _, items in GROUPS for out, t, _ in items}
 THEME_BUTTON = (
-    '<button class="theme" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle>'
+    '<button class="theme" type="button" aria-label="Theme: System" title="Theme: System" data-theme-toggle>'
+    '<svg class="i-sys" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
     '<svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>'
     '<svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
     "</button>"
@@ -100,6 +101,7 @@ STAR_LINK = "<a class=\"star\" href=\"https://github.com/M-Kalanithi-14/butler\"
 # Runs before first paint so the page never flashes the wrong theme.
 THEME_SCRIPT = (
     "<script>(function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}"
+    "document.documentElement.setAttribute('data-mode',t==='light'||t==='dark'?t:'system');"
     "if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}"
     "document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.add('js')})();</script>"
 )
@@ -132,7 +134,7 @@ __GH____THEME_BUTTON__
 </div>
 </div></header>
 """
-FOOT = """<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
+FOOT = """<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__file-types/">File types</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
 <div class="sr" id="glive" role="status" aria-live="polite"></div>
 <script src="__UP__app.js" defer></script>
 <script src="__UP__guide.js" defer></script>
@@ -887,6 +889,343 @@ def render_releases_page(rels: list, latest: dict, plan: list, ws: list, archive
     (OUT / "docs" / "releases.html").write_text(page_html("All releases · Butler guide", "../", extra, inner, latest, "search.json"), encoding="utf-8")
 
 
+# ---- file type pages (file-types/) --------------------------------------------------------
+# One list, site/file-types.json, feeds the rolling band on the start page, the overview and the pages below.
+# A new type is one entry there plus its card text in FT_CARD (the in-progress ones need no card text).
+
+FT_LIST = json.loads((SITE / "file-types.json").read_text(encoding="utf-8"))
+FT_PAGES = [  # (key, file, menu title)
+    ("overview", "index.html", "Overview"),
+    ("text-and-data", "text-and-data.html", "Text and data"),
+    ("office", "office.html", "Office files"),
+    ("pdf-pictures", "pdf-pictures.html", "PDF, pictures and DICOM"),
+    ("other", "other.html", "Other files"),
+]
+FT_FILE = {k: f for k, f, _ in FT_PAGES}
+
+
+def ft_icon(i: str, mark: str = "") -> str:
+    svg = f'<svg class="ft" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="{{up}}file-types.svg#ft-{i}"/></svg>'
+    return f'<span class="ico">{svg}<b>{e(mark)}</b></span>' if mark else svg
+
+
+def ft_exts(t: dict, n: int = 2) -> str:
+    return " ".join("." + x for x in t["exts"][:n])
+
+
+def ft_row(items: list) -> str:
+    """One row of tiles. The list is repeated four times (hidden from screen readers) so the row is wider than any window; app.js moves the rows."""
+    def track(hidden: bool) -> str:
+        lis = "".join(
+            f'<li class="{"soon" if t["state"] == "progress" else t["family"]}">{ft_icon(t["icon"], t.get("mark", ""))}'
+            f'<span class="nm">{e(t["name"])}</span><small>{"soon" if t["state"] == "progress" else e(ft_exts(t) or "saved whole")}</small></li>'
+            for t in items
+        )
+        return f'<ul class="band-track"{" aria-hidden=\"true\"" if hidden else ""}>{lis}</ul>'
+
+    return f'<div class="band-row"><div class="band-mask">{track(False)}{track(True) * 4}</div></div>'
+
+
+def file_band() -> str:
+    """The rolling band of the start page: two rows on top of each other, the whole band is one link to the file type pages."""
+    r1 = [t for t in FT_LIST if t["row"] == 1]
+    r2 = [t for t in FT_LIST if t["row"] == 2]
+    return (
+        '<p class="band-label band-note">Top row: read inside, so the diff names the paragraph, cell or tag. '
+        "Bottom row: text is read line by line, and everything else is saved whole.</p>"
+        '<a class="band" href="file-types/" aria-label="See how each file type is tracked" data-band>'
+        + ft_row(r1)
+        + ft_row(r2)
+        + "</a>"
+    ).replace("{up}", "")
+
+
+def ft_r(sign: str, text: str) -> str:
+    return f'<p class="r {"m" if sign == "-" else "a"}"><i aria-hidden="true">{sign}</i><span>{text}</span></p>'
+
+
+LOCK = "Take a lock first (<code>butler lock</code>) so others see the file is yours for now. If both change it anyway, Butler keeps yours in place and writes theirs and the common start beside it; you combine them by hand."
+STORE = "If both change it, Butler keeps yours in place and writes theirs and the common start beside it, and you choose."
+# id -> (example html, what Butler shows, two people, limit or None)
+FT_CARD = {
+    "text": (
+        '<p class="h">line=3 [lines]</p>' + ft_r("-", "The soil was <mark>dry</mark> in the north field.") + ft_r("+", "The soil was <mark>wet</mark> in the north field."),
+        "Lines, with the changed words marked.",
+        "Different lines join by themselves. The same line on both sides is a conflict, marked in the file.",
+        "Only UTF-8 and UTF-16 text. Other bytes show as binary.",
+    ),
+    "csv": (
+        '<p class="h">row=3,col=ph [cell]</p><table><tr><th>plot</th><th>ph</th><th>moisture</th></tr><tr><td>A3</td><td class="ch"><del>6.6</del> <ins>6.9</ins></td><td>19</td></tr></table>',
+        "Rows and cells. A reordered file with one edited cell shows one change.",
+        "Rows join as lines: changes to different rows join by themselves; the same row on both sides is a conflict, marked in the file.",
+        "Rows are matched by position, not by a key column.",
+    ),
+    "json": (
+        '<p class="h">/depth_cm [value]</p>' + ft_r("-", "<mark>15</mark>") + ft_r("+", "<mark>20</mark>"),
+        "Keys and values, by path.",
+        "Different keys join by themselves. The same key on both sides is a conflict.",
+        None,
+    ),
+    "ipynb": (
+        '<p class="h">cells/1 [cell_source]</p>' + ft_r("-", "df = pd.read_csv('plots.csv')") + ft_r("+", "df = pd.read_csv('plots.csv')<mark>.dropna()</mark>"),
+        "Cells, matched by their ids.",
+        "Different cells join by themselves. The same cell on both sides is a conflict.",
+        None,
+    ),
+    "docx": (
+        '<p class="h">block=3 [paragraph]</p>' + ft_r("-", "The mean pH was <mark>6.4</mark>.") + ft_r("+", "The mean pH was <mark>6.8</mark>."),
+        "Paragraphs, tables, pictures, comments and footnotes. A re-save with no edit shows no change.",
+        LOCK + " Word's Compare helps.",
+        "Bold and italic are not compared.",
+    ),
+    "xlsx": (
+        '<p class="h">Plots!B2 [cell_value]</p><table><tr><th></th><th>A</th><th>B</th><th>C</th></tr><tr><th>1</th><td>plot</td><td>ph</td><td>moisture</td></tr>'
+        '<tr><th>2</th><td>A1</td><td class="ch"><del>6.4</del> <ins>6.8</ins></td><td>21</td></tr></table>',
+        "Cells by sheet: the value and the formula, each on its own.",
+        LOCK,
+        "Formulas are not calculated. A value that Excel only recalculated is hidden unless you ask.",
+    ),
+    "pptx": (
+        '<p class="h">slide=1 [slide_title]</p>' + ft_r("-", "Slide 1") + ft_r("+", "<mark>Slide one, revised</mark>"),
+        "Slides in order, with title, text, notes, pictures and layout.",
+        LOCK,
+        "Positions and colours are not compared.",
+    ),
+    "pdf": (
+        '<p class="h">page=1,line=1 [page_text]</p>' + ft_r("-", "Mean pH <mark>6.4</mark> across twelve plots") + ft_r("+", "Mean pH <mark>6.8</mark> across twelve plots"),
+        "Text, page by page.",
+        STORE,
+        "Needs <code>pdftotext</code> (poppler) on the computer. Without it the file shows as binary.",
+    ),
+    "image": (
+        '<p class="h">image [dimensions]</p>' + ft_r("-", "400x300") + ft_r("+", "280x210")
+        + '<p class="h" style="margin-top:4px">image [pixels_changed]</p><div class="thumbs"><svg viewBox="0 0 80 60" aria-hidden="true"><use href="#scene"/></svg>'
+        '<svg viewBox="12 4 56 42" aria-hidden="true"><use href="#scene"/></svg></div>',
+        "Size, colour type and a fingerprint of the look. A crop shows its new size; a re-encoded copy shows only <code>pixels_similar</code>.",
+        STORE,
+        "Camera data (EXIF) is not read.",
+    ),
+    "dicom": (
+        '<p class="h">(0018,0050) [tag]</p>' + ft_r("-", "3.0") + ft_r("+", "5.0"),
+        "Header tags and a fingerprint of the pixels. With the clinical profile on, a save is refused while any of nine identifying tags (such as the patient&rsquo;s name) is filled in.",
+        STORE,
+        "Big-endian and compressed (deflate) files show as binary.",
+    ),
+    "any": (
+        '<p class="h">file [binary]</p>' + ft_r("-", "64 bytes") + ft_r("+", "80 bytes"),
+        "Size and a fingerprint. The file is stored whole, so nothing is dropped.",
+        STORE,
+        "No content is shown.",
+    ),
+    "export": (
+        '<p class="h">.butlerattributes</p><p>models/*.rvt policy=lock proxy=exports/ifc/{stem}.ifc</p>'
+        '<p class="h" style="margin-top:8px">butler diff</p><p>modified models/plant.rvt (binary)</p><p>&nbsp;&nbsp;via proxy: exports/ifc/plant.ifc (text)</p>',
+        "The file itself shows as binary. Under it Butler compares the export that you keep beside it, marked &ldquo;via proxy&rdquo;.",
+        "As you set it in the same line. The example locks the file.",
+        "You make the export. Butler warns when the file changed and its export did not.",
+    ),
+    "ifc": (
+        '<p class="h">butler-adapter.toml</p><p>id = "ifc"</p><p>extensions = ["ifc"]</p><p>default_policy = "lock"</p>',
+        "Whatever the adapter reports. A reference adapter for IFC building models is in the source.",
+        "As you set it. The example locks.",
+        "Needs an extra step: Python and IfcOpenShell, and your say-so with <code>butler adapters trust</code> before Butler runs the adapter.",
+    ),
+}
+
+
+def ft_card(t: dict, big: bool = False) -> str:
+    soon = t["state"] == "progress"
+    exts = " ".join("." + x for x in t["exts"]) or "any extension"
+    head = f'<header>{ft_icon(t["icon"], t.get("mark", ""))}<div><h3>{e(t["name"])}</h3><p class="exts">{e(exts)}</p></div></header>'
+    if soon:
+        return (
+            f'<article class="card soon" id="{t["id"]}">{head}<p class="pill-soon">In progress</p>'
+            "<p>Not read inside yet; saved whole today. A reader for DWG drawings is planned as an add-on. "
+            "Until then Butler saves a DWG exactly like any other file, so nothing is lost, and shows only its size and a fingerprint.</p></article>"
+        )
+    ex, shows, team, limit = FT_CARD[t["id"]]
+    lim = f"<div><dt>Limit</dt><dd>{limit}</dd></div>" if limit else ""
+    chips = ""
+    if t["id"] == "any":
+        chips = '<p class="exts">' + ", ".join(f'{e(o["name"].lower())} ({e(ft_exts(o))})' for o in FT_LIST if o.get("of") == "any") + "</p>"
+    return (
+        f'<article class="card {t["family"]}" id="{t["id"]}">{head}{chips}'
+        f'<div class="ex">{ex}</div>'
+        f"<dl><div><dt>Butler shows</dt><dd>{shows}</dd></div><div><dt>Two people</dt><dd>{team}</dd></div>{lim}</dl></article>"
+    )
+
+
+def ft_parts(n: int, new: list, label: str) -> str:
+    cells = "".join(f'<i class="new"></i>' if k in new else "<i></i>" for k in range(n))
+    return f'<div class="parts" role="img" aria-label="{e(label)}">{cells}</div>'
+
+
+def ft_fig(inner: str, cap: str) -> str:
+    return f"<figure class=\"ftfig\">{inner}<figcaption>{cap}</figcaption></figure>"
+
+
+FT_PROSE = {
+    "text-and-data": (
+        "Text and data",
+        "Plain text, code, tables, JSON and notebooks. Butler can read these line by line or cell by cell, and it can join two people&rsquo;s changes.",
+        "<p>A text file is saved like every other file: as its exact bytes, cut into parts. Butler does not keep a list of changed lines. "
+        "It cuts the file where the content says, so a change in the middle leaves the parts around it alone. A part that is already stored is never stored twice, and each part is packed smaller when that saves at least 5 %.</p>"
+        "<p>The lines you see in a diff are worked out later, when you ask, by reading the two versions. Restoring puts the same parts back in order, so the file returns byte for byte.</p>"
+        + ft_fig(
+            ft_parts(8, [], "A file cut into eight parts, then the same file with one changed part")
+            + ft_parts(8, [4], "The same eight parts, the fifth one new"),
+            "A 709 KB log of 20,000 lines, cut into 8 parts. The first save stored 11 new objects (8 parts and 3 small records). "
+            "After one line changed, the second save stored 4: one new part, plus the file&rsquo;s list of parts, the folder list and the version. Butler 1.1.0.",
+        ),
+        ["text", "csv", "json", "ipynb"],
+    ),
+    "office": (
+        "Office files",
+        "Word, Excel and PowerPoint files. Butler reads inside them, so a diff names a paragraph, a cell or a slide.",
+        "<p>An Office file is a ZIP package: a small folder of files that were squeezed into one. The text of a slide is one file inside, each picture is another. "
+        "Butler saves the package as its exact bytes, but it starts a new part at the start of every inner file. A small edit then changes only the parts of the inner files that changed, and the big pictures keep the parts they had.</p>"
+        "<p>To compare, Butler opens the package and reads the inner files that matter. Restoring puts the same bytes back, so Word or Excel never sees a difference.</p>"
+        + ft_fig(
+            '<div class="zip" role="img" aria-label="A PowerPoint file shown as a ZIP package of inner files; only the slide text file is new"><span>deck.pptx, a ZIP package</span>'
+            "<i>[Content_Types].xml</i><i>ppt/presentation.xml</i><i>ppt/slideMasters/slideMaster1.xml</i><i class=\"new\">ppt/slides/slide1.xml</i><i>ppt/media/image1.png</i><i>ppt/media/image2.png</i><i>docProps/thumbnail.jpeg</i></div>",
+            "A 571 KB deck with two pictures, cut into 52 parts. The first save stored 55 new objects. After the title of one slide changed, the second save stored 5: "
+            "two new parts, plus the file&rsquo;s list of parts, the folder list and the version. Butler 1.1.0.",
+        ),
+        ["docx", "xlsx", "pptx"],
+    ),
+    "pdf-pictures": (
+        "PDF, pictures and DICOM",
+        "Files that other programs make and that nobody edits by hand. Butler saves them whole and reads what it can for the diff.",
+        "<p>These are binary files: bytes that are not text. Butler cuts them into parts exactly as it does any file, and keeps every part once. "
+        "A small change in the middle of a big file stores only the parts around the change.</p>"
+        "<p>The reading is separate from the saving. For a diff Butler pulls out the text of a PDF, the size and look of a picture, or the tags of a scan. It never changes the stored bytes, and restoring gives the original file back.</p>"
+        + ft_fig(
+            ft_parts(15, [], "A 1 MB file cut into fifteen parts") + ft_parts(15, [7], "The same file, one part new"),
+            "A 1 MB binary file, cut into 15 parts. The first save stored 18 new objects. After 100 bytes in the middle changed, the second save stored 4: one new part and the 3 small records. Butler 1.1.0.",
+        ),
+        ["pdf", "image", "dicom"],
+    ),
+    "other": (
+        "Other files",
+        "Everything that has no reader of its own: video, audio, archives, drawings and more. Nothing is dropped.",
+        "<p>A file that Butler cannot read inside is saved exactly like the ones it can: cut into parts, each part kept once, packed smaller when that helps. "
+        "The diff then shows only that the file changed, how its size changed and a fingerprint. Files under 64 KB are a single part.</p>"
+        "<p>When a binary file matters, two things help. Keep a text export beside it and tell Butler (a proxy), or add a small adapter program that reads the format.</p>"
+        + ft_fig(
+            ft_parts(15, [], "A 1 MB file cut into fifteen parts") + ft_parts(15, [7], "The same file, one part new"),
+            "Same drawing as on the page before: 18 new objects the first time, 4 after a small change. Butler 1.1.0.",
+        ),
+        ["any", "export", "ifc", "dwg"],
+    ),
+}
+
+
+def ft_nav(cur: str) -> str:
+    out = ['<nav class="gnav" id="guide-nav" aria-label="File type pages"><button class="gnav-x" type="button" data-guide-menu aria-label="Close menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><p class="gnav-h">File types</p><ul>']
+    for k, f, title in FT_PAGES:
+        out.append(f'<li><a href="{f}"{" aria-current=\"page\"" if k == cur else ""}>{e(title)}</a></li>')
+    out.append('</ul><p class="gnav-h gnav-site-h">This site</p><ul class="gnav-site"><li><a href="../">Home</a></li><li><a href="../docs/">Guide</a></li></ul></nav>')
+    return "".join(out)
+
+
+def ft_page(key: str, title: str, inner: str, latest: dict) -> str:
+    up = "../"
+    prev_next = ""
+    keys = [k for k, _, _ in FT_PAGES]
+    i = keys.index(key)
+    links = []
+    if i > 0:
+        links.append(f'<a rel="prev" href="{FT_PAGES[i - 1][1]}">&larr; {e(FT_PAGES[i - 1][2])}</a>')
+    if i < len(keys) - 1:
+        links.append(f'<a rel="next" href="{FT_PAGES[i + 1][1]}">{e(FT_PAGES[i + 1][2])} &rarr;</a>')
+    prev_next = f'<nav class="ftnav" aria-label="Other file type pages">{"".join(links)}</nav>'
+    body = (
+        f'<div class="glayout ftl">{ft_nav(key)}<main id="main" class="gmain"><article class="doc ftp">{inner}{prev_next}</article></main></div>'
+        '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="scene" viewBox="0 0 80 60"><rect width="80" height="60" fill="var(--raised)" stroke="none"/>'
+        '<circle cx="40" cy="26" r="16" fill="var(--f-data)" stroke="none"/><rect x="4" y="48" width="72" height="8" fill="var(--f-ext)" stroke="none"/></symbol></svg>'
+    )
+    page = page_html(f"{title} · File types · Butler", up, f'<link rel="canonical" href="{BASE_URL}file-types/{FT_FILE[key] if key != "overview" else ""}">', body, latest, "")
+    page = re.sub(r'<button class="gsearch-btn".*?</button>', "", page, count=1, flags=re.S)  # the search index is the guide's, not this set's
+    page = re.sub(r'<dialog id="gsearch".*?</dialog>', "", page, flags=re.S)
+    page = page.replace('<a href="../docs/" aria-current="page">Guide</a>', '<a href="../docs/">Guide</a>')
+    return page.replace("{up}", up)
+
+
+TIER = {"docx": "s6", "xlsx": "s6", "pptx": "s3", "pdf": "s3", "dicom": "s3", "image": "s3", "export": "s6", "ifc": "s6"}  # the rest are small
+
+
+def ft_tile(t: dict) -> str:
+    size = TIER.get(t["id"], "s3 small")
+    anchor = t["id"]
+    fam = "soon" if t["state"] == "progress" else t["family"]
+    extra = f'<div class="ex">{FT_CARD[t["id"]][0]}</div>' if size == "s6" else ""
+    return (
+        f'<a class="tile {size} {fam}" href="{FT_FILE[t["page"]]}#{anchor}"><span class="th">{ft_icon(t["icon"], t.get("mark", ""))}'
+        f'<span><b>{e(t["name"])}</b><small>{e(ft_exts(t, 3) or "any extension")}</small></span></span>{extra}<span class="bl">{e(t["blurb"])}</span></a>'
+    )
+
+
+def render_file_types(latest: dict) -> None:
+    out = OUT / "file-types"
+    out.mkdir()
+    ids = {t["id"]: t for t in FT_LIST}
+    read = [t for t in FT_LIST if not t.get("of") and t["state"] == "released" and t.get("adapter") not in (None, "binary")]
+    minis = [t for t in FT_LIST if t.get("of") == "any"] + [ids["any"]]
+    wide = (
+        '<a class="tile s12 f-any wide" href="other.html#any"><span class="th"><span><b>Video, audio, archives and every other file</b>'
+        '<small>any extension</small></span></span><span class="minis">'
+        + "".join(f'<span class="mini">{ft_icon(t["icon"])}{e(t["name"])}</span>' for t in minis)
+        + '</span><span class="bl">Butler keeps every byte. The diff shows the size and a fingerprint, so nothing is dropped.</span></a>'
+    )
+    pagecards = "".join(
+        f'<li><a href="{f}"><b>{e(title)}</b><span>{e(d)}</span></a></li>'
+        for (k, f, title), d in zip(FT_PAGES[1:], ["Text, code, tables, JSON and notebooks", "Word, Excel and PowerPoint", "Files that other programs make", "Video, audio, drawings and your own adapters"])
+    )
+    inner = (
+        "<h1>How each file type is saved and compared</h1>"
+        "<p>Butler treats every file in two steps. First it saves the exact bytes, so any file comes back unchanged. Then, for the types it knows, it reads inside the file to show what changed in words.</p>"
+        '<h2 id="saving">Saving, in one minute</h2>'
+        "<p>Butler cuts each file into parts and keeps every part once, in any file and any version. When you save again, only the parts that changed are new. "
+        "That is why a hundred versions of a big file do not take a hundred times the room. These pages show it for each kind of file.</p>"
+        f'<ul class="pagecards">{pagecards}</ul>'
+        '<h2 id="read">Read inside</h2><p>The diff names the paragraph, cell or tag that changed.</p>'
+        f'<div class="ov">{"".join(ft_tile(t) for t in read)}</div>'
+        '<h2 id="whole">Everything else</h2><p>Saved whole, or read by a small add-on.</p>'
+        f'<div class="ov">{wide}{ft_tile(ids["export"])}{ft_tile(ids["ifc"])}</div>'
+        '<h2 id="progress">In progress</h2>'
+        f'<div class="ov"><div class="tile s12 soon static"><span class="th">{ft_icon("cad")}<span><b>Drawings (DWG)</b><small>.dwg</small></span></span>'
+        '<span class="pill-soon">In progress</span><span class="bl">Not read inside yet; saved whole today. A reader is planned as an add-on.</span></div></div>'
+    )
+    (out / "index.html").write_text(ft_page("overview", "Overview", inner, latest), encoding="utf-8")
+    for key, (title, lead, saved, tids) in FT_PROSE.items():
+        cards = "".join(ft_card(ids[i]) for i in tids)
+        inner = f'<h1>{title}</h1><p>{lead}</p><h2 id="saved">How it is saved</h2>{saved}<h2 id="types">The types</h2><div class="fgrid">{cards}</div>'
+        (out / FT_FILE[key]).write_text(ft_page(key, title, inner, latest), encoding="utf-8")
+
+
+def check_file_types() -> None:
+    """The list must be complete and every released type needs its card text."""
+    ids = [t["id"] for t in FT_LIST]
+    if len(set(ids)) != len(ids):
+        fail("file-types.json: an id is used twice")
+    icons = set(re.findall(r'id="ft-([a-z]+)"', (SITE / "file-types.svg").read_text(encoding="utf-8")))
+    on_pages = {i for *_, ii in FT_PROSE.values() for i in ii}
+    for t in FT_LIST:
+        if t["icon"] not in icons:
+            fail(f"file-types.json: {t['id']} uses an icon that file-types.svg does not have")
+        if t["page"] not in FT_FILE:
+            fail(f"file-types.json: {t['id']} names an unknown page {t['page']}")
+        if t.get("of"):
+            if t["of"] not in ids:
+                fail(f"file-types.json: {t['id']} belongs to {t['of']}, which is not in the list")
+            continue
+        if t["state"] == "released" and t["id"] not in FT_CARD:
+            fail(f"build.py: file type {t['id']} has no text in FT_CARD")
+        if t["id"] not in on_pages:
+            fail(f"build.py: file type {t['id']} is on no page (FT_PROSE)")
+
+
+
 # ---- checks -------------------------------------------------------------------------------
 
 ATTR = re.compile(r'\b(?:href|src)="([^"]*)"')
@@ -919,6 +1258,8 @@ def check_links() -> int:
 
 def check_landing(latest: dict) -> None:
     text = (SITE / "index.html").read_text(encoding="utf-8")
+    if "<!-- file-band -->" not in text:
+        fail("site/index.html has no <!-- file-band --> marker in the Formats section")
     if "<!-- warnings -->" not in text:
         fail("site/index.html has no <!-- warnings --> marker in the download section")
     want = f"Alfred {latest['alfred']} and Butler {latest['butler']} for Windows x64"
@@ -1047,13 +1388,14 @@ def main() -> None:
         if "index.html" not in pages[r["slug"]]:
             fail(f"page index.md is missing from release {r['slug']}")
     check_landing(latest)
+    check_file_types()
 
     OUT.mkdir(exist_ok=True)
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
-    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)), encoding="utf-8")
-    for f in ("style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json"):
+    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()), encoding="utf-8")
+    for f in ("style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json", "file-types.svg"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
@@ -1062,6 +1404,7 @@ def main() -> None:
     for r in rels:
         render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"], ws)
     render_releases_page(rels, latest, plans[latest["slug"]], ws, archived)
+    render_file_types(latest)
     for f in OUT.rglob("*.html"):  # frozen guides are not edited: their links to archived files change here
         up = "../" * len(f.relative_to(OUT).parts[:-1])
         t = f.read_text(encoding="utf-8")
