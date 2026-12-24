@@ -31,6 +31,34 @@
       ]
     },
     {
+      "id": "scoop-own-updater",
+      "title": "With Scoop, the update button of Alfred installs a second copy",
+      "what": "If Scoop installed Alfred, the button Download and install does not update that copy. It installs a second Alfred beside it, and the copy from Scoop stays at the old version. Alfred also shows this button for a copy that winget installed. In Butler 1.1.0, `butler update` replaces the file in the folder of Scoop or winget, and their list still names the old version. Butler 1.2.0 stops and names the right command.",
+      "not_affected": "You, if you installed with the installer, the PowerShell script or a downloaded file. Your projects and saved versions are not changed by this.",
+      "affected": {
+        "butler": [
+          "1.1.0"
+        ],
+        "alfred": [
+          "1.2.0",
+          "1.2.1",
+          "1.2.2",
+          "1.3.0"
+        ]
+      },
+      "fixed_in": {
+        "butler": "1.2.0",
+        "alfred": null
+      },
+      "planned": "A later version of Alfred will show the right command in place of the button.",
+      "fix": [
+        "Do not use Download and install in Alfred. Close Alfred, open a terminal and run `scoop update`, then `scoop update alfred`. With winget, run `winget upgrade MK.Alfred`.",
+        "In Alfred, open Settings, then Updates, and turn off the automatic check.",
+        "If you already have a second Alfred: in Windows, open Settings, then Apps, and uninstall the Alfred that stands there. If you are asked about deleting the application data, do not agree. Your projects stay. Then run `scoop update alfred`.",
+        "If you used `butler update` in Butler 1.1.0, run `scoop update`, then `scoop update butler`. Then Scoop names the right version again."
+      ]
+    },
+    {
       "id": "untrusted-remote",
       "title": "Clone and pull only from people you trust",
       "what": "`butler clone` and `butler pull` did not check the file paths in a remote folder. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project, for example a Git hook. Git then starts that program at your next Git command. The repaired version checks every path before it writes, refuses such a version and changes nothing.",

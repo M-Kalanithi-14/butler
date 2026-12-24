@@ -222,7 +222,7 @@ If Butler is in `C:\Program Files\Butler`, an ordinary account cannot change it.
 
 ### If you installed with winget or Scoop
 
-winget and Scoop keep their own list of what is installed. So they must do the update. Butler and Alfred only tell you the command.
+winget and Scoop keep their own list of what is installed. So they must do the update. Use the command from this table, not the update function of the programs.
 
 | Program | winget | Scoop |
 | --- | --- | --- |
@@ -230,6 +230,17 @@ winget and Scoop keep their own list of what is installed. So they must do the u
 | Alfred | `winget upgrade MK.Alfred` | `scoop update alfred` |
 
 If you use Scoop, turn off the own check of the program. In Butler, set `update.auto_check` to `false`. In Alfred, choose **Never check**. If you add `--force`, `butler update` replaces the file anyway. Do not do this unless you know why.
+
+Older versions do not all know this:
+
+| Version | What happens | What to do |
+| --- | --- | --- |
+| Butler 1.1.0 | `butler update` replaces the file. Scoop or winget still names the old version. | Run `scoop update`, then `scoop update butler`, or `winget upgrade MK.Butler`. |
+| Butler 1.2.0 | `butler update` stops and names the right command. | Use that command. |
+| Alfred 1.2.0 to 1.3.0, from Scoop | **Download and install** installs a second Alfred. The copy from Scoop stays old. | Do not press the button. Run `scoop update`, then `scoop update alfred`. |
+| Alfred 1.2.0 to 1.3.0, from winget | Alfred does not see that winget installed it, and shows the button. | Run `winget upgrade MK.Alfred`, so that winget keeps the right version in its list. |
+
+Do you have a second Alfred already? In Windows, open **Settings**, then **Apps**, and uninstall the Alfred that stands there. If you are asked about deleting the application data, do not agree. Your projects stay. Then run `scoop update alfred`.
 
 ## For administrators
 
