@@ -65,7 +65,7 @@ impl Repo {
         };
         r.sig = Some(Self::require_sig(&unsigned_review_id(&r)?)?);
         let (id, _) = self.write(TAG_REVIEW, &r)?;
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         self.store.update_ref(
             &format!("refs/reviews/{}", id.to_hex()),
             None,

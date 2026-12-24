@@ -8,14 +8,15 @@ license.workspace = true
 [dependencies]
 blake3 = "1.8.9"
 ed25519-compact = "2.2.0"
-butler-adapters = { version = "1.1.0", path = "../butler-adapters" }
-butler-chunker = { version = "1.1.0", path = "../butler-chunker" }
-butler-policy = { version = "1.1.0", path = "../butler-policy" }
-butler-prov = { version = "1.1.0", path = "../butler-prov" }
-butler-remote = { version = "1.1.0", path = "../butler-remote" }
-butler-store = { version = "1.1.0", path = "../butler-store" }
-butler-types = { version = "1.1.0", path = "../butler-types" }
+butler-adapters = { version = "1.2.0", path = "../butler-adapters" }
+butler-chunker = { version = "1.2.0", path = "../butler-chunker" }
+butler-policy = { version = "1.2.0", path = "../butler-policy" }
+butler-prov = { version = "1.2.0", path = "../butler-prov" }
+butler-remote = { version = "1.2.0", path = "../butler-remote" }
+butler-store = { version = "1.2.0", path = "../butler-store" }
+butler-types = { version = "1.2.0", path = "../butler-types" }
 globset = "0.4.22"
+regex = "1.13.2"
 jiff = "1.1.1"
 rayon = "1.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -24,11 +25,16 @@ toml = "1.2.3"
 unicode-normalization = "0.1.26"
 sha2 = "0.11.3"
 
+# Already in the tree (used by other crates); only for the real long name of a Windows short name (FR-34).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 proptest = "1.12.0"
 tempfile = "3.27.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [features]
 # Crash points for kill tests (SPEC §16). Never enabled in release builds.
-test-hooks = []
+test-hooks = ["butler-store/test-hooks"]

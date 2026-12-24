@@ -49,15 +49,15 @@ The session above is real output from the 0.1.0 build.
 
 ## Alfred
 
-Alfred shows a folder's changes with an icon for each file type, saves versions, browses the timeline, shows diffs, restores files, locks, pushes, pulls and reviews. The text is in English, Hindi and Tamil. There is a light and a dark theme.
+Alfred shows a folder's changes with an icon for each file type, saves versions, browses the timeline, shows diffs, restores files, locks, pushes, pulls and reviews. The text is in English, Tamil and Hindi. No native speaker has checked the Tamil and Hindi text yet, so Alfred shows a warning while one of them is in use. There is a light and a dark theme.
 
 | | |
 | --- | --- |
-| ![Welcome](docs/img/welcome.png) | ![Changes](docs/img/changes.png) |
-| ![Versions](docs/img/versions.png) | ![Diff](docs/img/diff.png) |
-| ![Branches](docs/img/branches.png) | ![Settings](docs/img/settings.png) |
+| ![Welcome](docs/img/readme-welcome.png) | ![Changes](docs/img/readme-changes.png) |
+| ![Versions](docs/img/readme-versions.png) | ![Diff](docs/img/readme-diff.png) |
+| ![Branches](docs/img/readme-branches.png) | ![Settings](docs/img/readme-settings.png) |
 
-![Dark theme](docs/img/dark.png)
+![Dark theme](docs/img/readme-dark.png)
 
 
 ## What it does
@@ -72,7 +72,7 @@ Alfred shows a folder's changes with an icon for each file type, saves versions,
 | Checked work | ed25519 signatures, reviews on a version, a clinical profile with a reason for change, a de-identification check and a hash-chained audit log. |
 | Leaving | `export git` writes a Git repository, with large files as LFS pointers. |
 | Autosave | `watch` saves to a hidden branch while you edit. `squash-autosave` turns the saves into one commit. |
-| Desktop app | Tauri window in English, Hindi and Tamil. It calls the same engine in the same process. |
+| Desktop app | Tauri window in English, Tamil and Hindi. It calls the same engine in the same process. |
 
 ## Install
 
@@ -152,7 +152,7 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Status
 
-Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app and a native-speaker check of the Hindi and Tamil text.
+Milestones M0 to M12 are built and released as 1.0.0. Known gaps are in `CHANGELOG.md`. Still open: the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
 
 ## Contributing
 

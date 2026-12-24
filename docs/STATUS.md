@@ -168,3 +168,14 @@ Not done or not checked:
 - The Hindi and Tamil texts were written without a native speaker; have one check them. The diff page itself is English.
 - Done in 1.0.0: autosaves collapse into one group in the timeline; native folder picker; branches screen (switch, carry, create, merge); settings and about screens; NSIS and MSI installers (unsigned). The desktop app is named Alfred.
 
+## Butler 1.2.0 and Alfred 1.3.0
+
+Done: search, blame, revert, pick, stash, amend, branch graph, autosaves that stay with a retention time, safe folder changes with `recover`, links, reserved folders of other version control systems, update choices, Windows setup for Butler, install line for PowerShell, new Alfred screens with a tour, versioned guide.
+
+- Replaces from M9: a normal commit no longer removes the autosaves; the retention time does.
+- Tests: `cargo test --all`, forced-stop tests (`--features test-hooks`), window tests in `crates/butler-gui/tests/window`, installer tests in CI, and a hand test of the guide on Linux.
+
+Known limits:
+- No ready-made programs for Linux yet.
+- Not tested: macOS, a real power cut, a screen reader. The installers are not code-signed.
+- Tamil and Hindi texts were not checked by a native speaker.

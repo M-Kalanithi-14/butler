@@ -6,7 +6,34 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Built-in ignore patterns, always on unless negated in `.butlerignore` (SPEC §9.2).
-pub const DEFAULT_IGNORE: &str = ".butler/\n~$*\n*.tmp\n.~lock.*#\nThumbs.db\ndesktop.ini\n.DS_Store\n*.dwl\n*.dwl2\n*.bak\n*.[0-9][0-9][0-9][0-9].rvt\n*.[0-9][0-9][0-9][0-9].rfa\n.ipynb_checkpoints/\n__pycache__/\n*.pyc\nslprj/\n*.asv\n*.autosave\n";
+pub const DEFAULT_IGNORE: &str = ".butler/\n~$*\n*.tmp\n.~lock.*#\nThumbs.db\ndesktop.ini\n.DS_Store\n*.dwl\n*.dwl2\n*.bak\n*.[0-9][0-9][0-9][0-9].rvt\n*.[0-9][0-9][0-9][0-9].rfa\n.ipynb_checkpoints/\n__pycache__/\n*.pyc\nslprj/\n*.asv\n*.autosave\n/butler-graph.png\n";
+
+/// One name of another version control system (`.git`, `.hg`, `.svn`), in every spelling that Windows or macOS
+/// reads as the same name, as Git itself refuses them: any letter case, trailing dots and spaces, an NTFS stream
+/// (`.git:x`), the short names (`git~1`) and the characters that macOS ignores. `.gitignore` and `.github` are
+/// normal names (SPEC.md 9.2).
+pub fn reserved_name(name: &str) -> bool {
+    let s: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    let s = s.split(':').next().unwrap_or("");
+    let s = s.trim_end_matches(['.', ' ']).to_lowercase();
+    // the short names NTFS gives a folder when GIT~1 is taken (Git refuses ~1 to ~4 as well); the hashed names
+    // after that are not covered (shortcut: Git does not cover them either, so no check can be more exact)
+    let short = |stem: &str| {
+        s.strip_prefix(stem)
+            .is_some_and(|n| matches!(n, "~1" | "~2" | "~3" | "~4"))
+    };
+    matches!(s.as_str(), ".git" | ".hg" | ".svn") || short("git") || short("hg") || short("svn")
+}
+
+/// A path with a reserved part, at any depth (folder or file): never read, saved, written or removed.
+pub fn reserved(rel: &str) -> bool {
+    rel.split(['/', '\\']).any(reserved_name)
+}
 
 /// Ignore rules: defaults plus the root `.butlerignore`.
 pub struct Ignore(Gitignore);
@@ -19,7 +46,8 @@ impl Ignore {
                 .map_err(|e| Error::Internal(e.to_string()))?;
         }
         let f = root.join(".butlerignore");
-        if f.is_file() {
+        // a link here is not read through (FR-31): the rules of a project are in its own file
+        if std::fs::symlink_metadata(&f).is_ok_and(|m| m.is_file()) {
             if let Some(e) = b.add(&f) {
                 return Err(Error::User(format!(
                     "{}: {e}; fix the pattern",
@@ -118,6 +146,9 @@ impl Attrs {
 
     pub fn load(root: &Path) -> Result<(Attrs, Vec<String>)> {
         let f = root.join(".butlerattributes");
+        if std::fs::symlink_metadata(&f).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Ok((Attrs::default(), vec![])); // never read through a link
+        }
         match std::fs::read_to_string(&f) {
             Ok(t) => Ok(Attrs::parse(&t)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((Attrs::default(), vec![])),
@@ -169,6 +200,43 @@ impl Attrs {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reserved_names_in_every_spelling() {
+        for p in [
+            ".git",
+            ".GIT/config",
+            "a/.Git./x",
+            ".git /x",
+            "git~1/hooks",
+            "git~2/hooks/post-checkout",
+            "GIT~4",
+            "hg~3/x",
+            "svn~2",
+            "GIT~1",
+            "sub/.git",
+            ".git::$INDEX_ALLOCATION/x",
+            ".g\u{200c}it/x",
+            ".hg/x",
+            ".svn",
+            "a\\.git\\b",
+        ] {
+            assert!(super::reserved(p), "{p}");
+        }
+        for p in [
+            ".gitignore",
+            ".github/x",
+            ".git-notes",
+            ".gitattributes",
+            "git/x",
+            "a.git/x",
+            ".gi",
+            "git~5",
+            "git~12",
+        ] {
+            assert!(!super::reserved(p), "{p}");
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -190,6 +258,11 @@ mod tests {
             );
         }
         assert!(i.is_ignored("__pycache__", true));
+        assert!(
+            i.is_ignored("butler-graph.png", false),
+            "the `butler graph` image"
+        );
+        assert!(!i.is_ignored("a/butler-graph.png", false));
         for p in ["report.docx", "model.rvt", "notes.txt"] {
             assert!(!i.is_ignored(p, false), "{p}");
         }

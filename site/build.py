@@ -67,21 +67,22 @@ GROUPS = [
     ("Start", [
         ("index.html", "Start here", ("index.md",)),
         ("what-is-version-control.html", "What is version control?", ("what-is-version-control.md",)),
-        ("install.html", "Install", ("install.md",)),
-        ("words.html", "Words used in this guide", ("words.md",)),
+        ("install.html", "Install and update", ("install.md",)),
+        ("words.html", "Words explained", ("words.md",)),
+        ("whats-new.html", "What is new", ("whats-new.md",)),
     ]),
     ("Alfred", [
-        ("alfred-first-steps.html", "First steps with Alfred", ("alfred-first-steps.md",)),
+        ("alfred-first-steps.html", "Alfred: your first ten minutes", ("alfred-first-steps.md",)),
         ("alfred.html", "Alfred, screen by screen", ("alfred.md",)),
     ]),
     ("Butler", [
-        ("terminal.html", "Using the terminal", ("terminal.md",)),
-        ("butler-first-steps.html", "First steps with Butler", ("butler-first-steps.md", "first-steps.md")),
+        ("terminal.html", "The terminal in five minutes", ("terminal.md",)),
+        ("butler-first-steps.html", "Butler: your first ten minutes", ("butler-first-steps.md", "first-steps.md")),
         ("commands.html", "Every command", ("commands.md",)),
     ]),
     ("Help", [
         ("how-do-i.html", "How do I...?", ("how-do-i.md",)),
-        ("problems.html", "Fixing problems", ("problems.md",)),
+        ("problems.html", "When something goes wrong", ("problems.md",)),
     ]),
 ]
 DEV_GROUP = "For developers"  # one generated page, "JSON output": the schema files of the release in text boxes (json_output)
@@ -365,9 +366,12 @@ def guide_source(rel: dict, md: str) -> str:
 def downloads(rel: dict) -> list:
     a, b, ta, tb = rel["alfred"], rel["butler"], rel["tags"]["alfred"], rel["tags"]["butler"]
     d = f"{GH}/releases/download"
+    # releases.json says "butler_setup": true from the first release that has the Butler setup; older ones never list it.
+    setup = [("Butler installer", f"{d}/{tb}/Butler_{b}_x64-setup.exe")] if rel.get("butler_setup") else []
     return [
         ("Alfred installer", f"{d}/{ta}/Alfred_{a}_x64-setup.exe"),
         ("Alfred MSI", f"{d}/{ta}/Alfred_{a}_x64_en-US.msi"),
+        *setup,
         ("butler command line", f"{d}/{tb}/butler-{b}-windows-x64.exe"),
     ]
 
@@ -1306,9 +1310,61 @@ def check_landing(latest: dict) -> None:
         fail("site/index.html has no <!-- file-band --> marker in the Formats section")
     if "<!-- warnings -->" not in text:
         fail("site/index.html has no <!-- warnings --> marker in the download section")
+    if "<!-- install-line -->" not in text:
+        fail("site/index.html has no <!-- install-line --> marker in the download section")
     want = f"Alfred {latest['alfred']} and Butler {latest['butler']} for Windows x64"
     if want not in text:
         fail(f"site/index.html does not say '{want}': the landing page and releases.json disagree")
+    if latest.get("butler_setup"):
+        name = f"Butler_{latest['butler']}_x64-setup.exe"
+        if f'download/{latest["tags"]["butler"]}/{name}' not in text or not re.search(r'<code id="h3">[0-9a-f]{64}</code>', text):
+            fail(f"site/index.html has no download row with a SHA-256 for {name}; scripts/release.ps1 fills it in")
+
+
+# ---- install.ps1 (the one line for PowerShell) ---------------------------------------------
+INSTALL_VALUES = ("BV", "BSHA", "AV", "ASHA")
+
+
+def install_script(rels: list) -> str | None:
+    """Returns the text of install.ps1 when it is filled in and matches the newest release that has a Butler setup, else None.
+    Placeholders mean: not released yet, nothing is published. A half filled or wrong script stops the build."""
+    path = ROOT / "install.ps1"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    got = {}
+    for k in INSTALL_VALUES:
+        m = re.findall(r"\$" + k + r" = '([^']*)'", text)
+        if len(m) != 1:
+            fail(f"install.ps1: the line of ${k} is not there exactly once")
+        got[k] = m[0]
+    if all(v.startswith("@") and v.endswith("@") for v in got.values()):
+        return None
+    for k, v in got.items():
+        if not re.fullmatch(r"\d+\.\d+\.\d+" if k in ("BV", "AV") else r"[0-9a-f]{64}", v):
+            fail(f"install.ps1: ${k} is neither a placeholder nor a proper value (scripts/release.ps1 fills it in)")
+    rel = next((r for r in rels if r.get("butler_setup")), None)
+    if rel is None:
+        fail("install.ps1 is filled in, but no release in releases.json has butler_setup true")
+    if got["BV"] != rel["butler"] or got["AV"] != rel["alfred"]:
+        fail(f"install.ps1 holds Butler {got['BV']} and Alfred {got['AV']}, but the newest release with a setup is Butler {rel['butler']} and Alfred {rel['alfred']}")
+    return text
+
+
+def install_block(script: str | None) -> str:
+    if script is None:
+        return ""
+    url = BASE_URL + "install.ps1"
+    one = f"irm {url} | iex"
+    two = f"& ([scriptblock]::Create((irm {url}))) -Alfred"
+    return (
+        '<div class="oneline"><h3>Or install with one line in PowerShell</h3>'
+        f'{copy_row("cmd-b", one, "the PowerShell line for Butler")}'
+        '<p class="small">With Alfred too:</p>'
+        f'{copy_row("cmd-a", two, "the PowerShell line for Butler and Alfred")}'
+        '<p class="small">It installs for you only, without administrator rights, and checks the file before it runs it. '
+        '<a href="docs/install.html#install-with-one-line-in-powershell">How it works</a></p></div>'
+    )
 
 
 # ---- main ---------------------------------------------------------------------------------
@@ -1435,15 +1491,18 @@ def main() -> None:
             fail(f"page index.md is missing from release {r['slug']}")
     check_landing(latest)
     check_file_types()
+    script = install_script(rels)
 
     OUT.mkdir(exist_ok=True)
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
-    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()), encoding="utf-8")
+    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()).replace("<!-- install-line -->", install_block(script)), encoding="utf-8")
     for f in ("style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json", "file-types.svg"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
+    if script is not None:
+        (OUT / "install.ps1").write_text(script, encoding="utf-8", newline="")  # as it is: the SHA-256 in it is of the setup, not of this file
     shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
 
     render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "", ws)  # the stable address

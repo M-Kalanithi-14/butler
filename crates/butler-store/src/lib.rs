@@ -29,6 +29,36 @@ fn io(p: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |e| Error::io(p, e)
 }
 
+/// On Windows a virus scanner or the search indexer can hold a file for a moment, so a rename or delete fails with
+/// "access denied" (5), "sharing violation" (32) or "lock violation" (33) although nothing is wrong. Those are retried
+/// for about a second; every other error, and any error on other systems, is returned at once.
+pub fn retry_busy<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut wait = 10u64;
+    for _ in 0..8 {
+        match f() {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(Duration::from_millis(wait));
+                wait = (wait * 2).min(250);
+            }
+            r => return r,
+        }
+    }
+    f()
+}
+
+/// Kill-test point: with `BUTLER_CRASH_AT=write_<n>` the process ends right after its n-th durable write
+/// (a ref, HEAD, the index, a written file, the journal). Does nothing in a build without `test-hooks`.
+#[cfg(feature = "test-hooks")]
+pub fn tick() {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed) + 1;
+    if std::env::var("BUTLER_CRASH_AT").is_ok_and(|v| v == format!("write_{n}")) {
+        std::process::exit(86);
+    }
+}
+#[cfg(not(feature = "test-hooks"))]
+pub fn tick() {}
+
 /// Write `data` to `dest` crash-safely: temp file, fsync, atomic rename (SPEC §3).
 pub fn atomic_write(tmp_dir: &Path, dest: &Path, data: &[u8]) -> Result<()> {
     fs::create_dir_all(tmp_dir).map_err(io(tmp_dir))?;
@@ -45,10 +75,17 @@ pub fn atomic_write(tmp_dir: &Path, dest: &Path, data: &[u8]) -> Result<()> {
         f.write_all(data).map_err(io(&tmp))?;
         f.sync_all().map_err(io(&tmp))?;
     }
-    if let Err(e) = fs::rename(&tmp, dest) {
+    // an existing folder at the destination is a real error that no waiting cures
+    let moved = if dest.is_dir() {
+        fs::rename(&tmp, dest)
+    } else {
+        retry_busy(|| fs::rename(&tmp, dest))
+    };
+    if let Err(e) = moved {
         let _ = fs::remove_file(&tmp);
         return Err(Error::io(dest, e));
     }
+    tick();
     #[cfg(unix)]
     if let Some(p) = dest.parent() {
         if let Ok(d) = File::open(p) {
@@ -250,6 +287,20 @@ impl Store {
         who: &str,
         cmd: &str,
     ) -> Result<()> {
+        self.update_ref_logged(name, expected, new, who, cmd)?
+            .map_or(Ok(()), Err)
+    }
+
+    /// `update_ref`, but when only the log line cannot be written (the ref has moved by then) that error
+    /// comes back as `Ok(Some(error))`, so the caller can warn instead of failing a change that happened.
+    pub fn update_ref_logged(
+        &self,
+        name: &str,
+        expected: Option<ObjectId>,
+        new: ObjectId,
+        who: &str,
+        cmd: &str,
+    ) -> Result<Option<Error>> {
         if self.read_ref(name)? != expected {
             return Err(Error::RefConflict { name: name.into() });
         }
@@ -259,17 +310,17 @@ impl Store {
             format!("{new}\n").as_bytes(),
         )?;
         let log = self.root.join("logs").join("refs.log");
-        fs::create_dir_all(log.parent().unwrap_or(&self.root)).map_err(io(&log))?;
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let old = expected.map_or_else(|| "0".repeat(64), |o| o.to_hex());
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log)
-            .map_err(io(&log))?;
-        writeln!(f, "{secs} {name} {old} {new} {who} {cmd}").map_err(io(&log))
+        let line = (|| -> Result<()> {
+            fs::create_dir_all(log.parent().unwrap_or(&self.root)).map_err(io(&log))?;
+            let mut f = retry_busy(|| OpenOptions::new().create(true).append(true).open(&log))
+                .map_err(io(&log))?;
+            writeln!(f, "{secs} {name} {old} {new} {who} {cmd}").map_err(io(&log))
+        })();
+        Ok(line.err())
     }
 
     /// Delete a ref if it still holds `expected`, and log it.
@@ -278,15 +329,13 @@ impl Store {
             return Err(Error::RefConflict { name: name.into() });
         }
         let p = self.ref_path(name)?;
-        fs::remove_file(&p).map_err(io(&p))?;
+        retry_busy(|| fs::remove_file(&p)).map_err(io(&p))?;
+        tick();
         let log = self.root.join("logs").join("refs.log");
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log)
+        let mut f = retry_busy(|| OpenOptions::new().create(true).append(true).open(&log))
             .map_err(io(&log))?;
         writeln!(f, "{secs} {name} {expected} {} {who} {cmd}", "0".repeat(64)).map_err(io(&log))
     }
@@ -297,8 +346,18 @@ impl Store {
         let mut v = vec![];
         let mut stack = vec![base.clone()];
         while let Some(d) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&d) else { continue };
-            for e in rd.flatten() {
+            // Only "does not exist" is empty; any other error must stop gc and every list.
+            let rd = match fs::read_dir(&d) {
+                Ok(rd) => rd,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(Error::io(&d, e)),
+            };
+            for e in rd {
+                let e = match e {
+                    Ok(e) => e,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(Error::io(&d, e)),
+                };
                 if e.path().is_dir() {
                     stack.push(e.path());
                 } else if let Ok(r) = e.path().strip_prefix(&base) {
@@ -320,10 +379,7 @@ impl Store {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log)
+        let mut f = retry_busy(|| OpenOptions::new().create(true).append(true).open(&log))
             .map_err(io(&log))?;
         writeln!(f, "{secs} - - - {who} {text}").map_err(io(&log))
     }
@@ -347,15 +403,26 @@ impl Store {
             .map(|d| d.as_secs())
     }
 
+    /// Whether a live process holds the repository lock now (the OS frees a dead process's lock).
+    pub fn lock_is_held(&self) -> bool {
+        let p = self.root.join("repo.lock");
+        match OpenOptions::new().write(true).open(&p) {
+            Ok(f) => matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)),
+            Err(_) => false,
+        }
+    }
+
     /// Take the repository write lock; wait up to 10 s (SPEC §6.8).
     pub fn lock(&self) -> Result<RepoLock> {
         let p = self.root.join("repo.lock");
-        let f = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&p)
-            .map_err(io(&p))?;
+        let f = retry_busy(|| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&p)
+        })
+        .map_err(io(&p))?;
         let start = Instant::now();
         loop {
             match f.try_lock() {
@@ -384,6 +451,68 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = Store::new(d.path());
         (d, s)
+    }
+
+    /// Fault injection: another process holds the destination without sharing, as a virus scanner does. The write waits
+    /// and then succeeds; a hold that never ends is still an error.
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_waits_for_a_file_held_for_a_moment() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("ref");
+        fs::write(&dest, "old").unwrap();
+        let hold = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&dest)
+            .unwrap();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(hold);
+        });
+        atomic_write(&d.path().join("tmp"), &dest, b"new").unwrap();
+        t.join().unwrap();
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+        let hold = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&dest)
+            .unwrap();
+        assert!(atomic_write(&d.path().join("tmp"), &dest, b"x").is_err());
+        drop(hold);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), "new");
+        assert_eq!(
+            fs::read_dir(d.path().join("tmp")).unwrap().count(),
+            0,
+            "no temp file is left"
+        );
+    }
+
+    /// Writing onto a folder fails at once, without the wait for a busy file, and leaves no temp file.
+    #[test]
+    fn atomic_write_onto_a_folder_fails_without_waiting() {
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("dir");
+        fs::create_dir(&dest).unwrap();
+        let t = Instant::now();
+        assert!(atomic_write(&d.path().join("tmp"), &dest, b"x").is_err());
+        assert!(
+            t.elapsed() < Duration::from_millis(150),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(fs::read_dir(d.path().join("tmp")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn retry_busy_returns_other_errors_at_once() {
+        let mut n = 0;
+        let r: std::io::Result<()> = retry_busy(|| {
+            n += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        });
+        assert!(r.is_err() && n == 1);
     }
 
     #[test]

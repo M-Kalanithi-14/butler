@@ -175,7 +175,7 @@ impl PackWriter {
         if dest.exists() {
             let _ = fs::remove_file(&self.tmp);
         } else {
-            fs::rename(&self.tmp, &dest).map_err(io(&dest))?;
+            crate::retry_busy(|| fs::rename(&self.tmp, &dest)).map_err(io(&dest))?;
         }
         self.entries.sort_by_key(|e| e.0);
         let mut idx = IDX_MAGIC.to_vec();

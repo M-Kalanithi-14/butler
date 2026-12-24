@@ -23,6 +23,7 @@ mod ooxml_tests;
 mod pdf;
 mod pptx;
 mod text;
+pub mod units;
 mod xlsx;
 
 pub use butler_policy::Policy;

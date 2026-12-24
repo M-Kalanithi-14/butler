@@ -3,14 +3,46 @@ use super::*;
 use butler_policy::{Attrs, Policy};
 use butler_remote::{FolderRemote, LockRecord, Owner, Transport};
 
-/// Make a file writable again. Errors are ignored: the file may be gone.
+/// Make a file writable again. Errors are ignored: the file may be gone. Never through a link: the mark of
+/// what a link points to is not ours to change.
 pub(crate) fn clear_readonly(p: &Path) {
-    if let Ok(md) = fs::metadata(p) {
-        let mut perm = md.permissions();
-        if perm.readonly() {
+    let Ok(md) = fs::symlink_metadata(p) else {
+        return;
+    };
+    if md.file_type().is_symlink() {
+        return;
+    }
+    let mut perm = md.permissions();
+    if perm.readonly() {
+        // Unix: only the owner gets write permission (0444 -> 0644); `set_readonly(false)` would open it to everybody.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            perm.set_mode(perm.mode() | 0o200);
+        }
+        #[cfg(not(unix))]
+        {
             #[allow(clippy::permissions_set_readonly_false)]
             perm.set_readonly(false);
-            let _ = fs::set_permissions(p, perm);
+        }
+        let _ = fs::set_permissions(p, perm);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn clear_readonly_gives_write_to_the_owner_only() {
+        let d = tempfile::tempdir().unwrap();
+        for (from, to) in [(0o444, 0o644), (0o400, 0o600)] {
+            let f = d.path().join(format!("f{from:o}"));
+            fs::write(&f, "x").unwrap();
+            fs::set_permissions(&f, fs::Permissions::from_mode(from)).unwrap();
+            clear_readonly(&f);
+            assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, to);
         }
     }
 }
@@ -59,6 +91,7 @@ impl Repo {
     }
 
     pub fn lock(&self, path: &str, note: &str) -> Result<LockRecord> {
+        self.refuse_stopped()?; // it changes the read-only mark of a file in the folder
         let r = self.lock_inner(path, note)?;
         self.audit("lock", json!({"path": path, "note": note}))?;
         Ok(r)
@@ -71,6 +104,7 @@ impl Repo {
                 "name a file to lock, for example `butler lock report.docx`".into(),
             ));
         }
+        links::refuse_link_above(&self.root.join(&rel), &rel)?;
         let me = self.me();
         let mut mine = self.local_locks()?;
         if let Some(r) = mine.iter().find(|l| l.path == rel) {
@@ -120,6 +154,7 @@ impl Repo {
     }
 
     pub fn unlock(&self, path: &str, force: bool) -> Result<()> {
+        self.refuse_stopped()?;
         self.unlock_inner(path, force)?;
         self.audit("unlock", json!({"path": path, "force": force}))
     }
@@ -187,9 +222,14 @@ impl Repo {
             return p;
         }
         let mut head = vec![0u8; 8192];
-        let n = File::open(self.root.join(rel))
-            .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
-            .unwrap_or(0);
+        let p = self.root.join(rel);
+        let n = if links::here(&p, rel).is_some_and(|m| m.is_file()) {
+            File::open(&p)
+                .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+                .unwrap_or(0)
+        } else {
+            0 // a link is never read through
+        };
         head.truncate(n);
         reg.select(Path::new(rel), &head, r.format.as_deref())
             .default_policy()
@@ -208,7 +248,7 @@ impl Repo {
         let Ok(files) = self.files_of(&h) else { return };
         for (rel, l) in files {
             let p = self.root.join(&rel);
-            if l.kind != EntryKind::File || !p.is_file() {
+            if l.kind != EntryKind::File || !links::here(&p, &rel).is_some_and(|m| m.is_file()) {
                 continue;
             }
             if mine.iter().any(|m| m.path == rel) {

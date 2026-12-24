@@ -567,6 +567,8 @@ Git-attributes-like syntax: a glob pattern, then `key=value` or bare `key` (true
 
 ### 9.2 Ignore rules
 
+The folders of other version control systems (`.git`, `.hg`, `.svn`, at any depth, also `.git` as a file) are never read, saved, written or removed, like `.butler/`. `.butlerignore` cannot change that. Versions from before this rule can hold them; no command writes them to a folder.
+
 `.butlerignore` uses gitignore syntax. Built-in defaults (always on unless negated):
 
 ```text

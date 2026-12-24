@@ -59,9 +59,36 @@ pub struct DiffOpts {
     pub previews: bool,
 }
 
+/// Most changes shown for each new file when several files are compared (one file asked for alone gets `max_changes`).
+const PREVIEW_CHANGES: usize = 20;
+/// New files above this size are not parsed whole: type and size, and for text and tables the start of the file.
+const BIG_FILE: u64 = 20 << 20;
+
+/// Bytes read from new files by previews since the program started (a work counter for tests, not for use).
+#[doc(hidden)]
+pub static ADDED_BYTES_READ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+struct Counted<R>(R);
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        ADDED_BYTES_READ.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+/// The left side of a version comparison.
+#[derive(Debug, Clone, Copy)]
+pub enum Left<'a> {
+    /// A version (default HEAD).
+    Rev(Option<&'a str>),
+    /// Nothing at all: every file of the right version is new. For the first version of a history, which has no parent.
+    Nothing,
+}
+
 /// One side of a file comparison.
 #[derive(Clone)]
-enum Src {
+pub(crate) enum Src {
     Stored(Leaf),
     Work(PathBuf),
 }
@@ -93,10 +120,29 @@ impl Read for ChunkReader<'_> {
 }
 
 fn hash_path(p: &Path) -> Result<ObjectId> {
-    let f = File::open(p).map_err(|e| Error::io(p, e))?;
+    let (r, _) = links::work_reader(p).map_err(|e| Error::io(p, e))?;
     let mut h = blake3::Hasher::new();
-    h.update_reader(f).map_err(|e| Error::io(p, e))?;
+    h.update_reader(r).map_err(|e| Error::io(p, e))?;
     Ok(ObjectId(*h.finalize().as_bytes()))
+}
+
+/// `c` with its contents taken out (the cells of each sheet, the shapes of each slide, a JSON document's members), so that a diff against it lists that content as added.
+fn emptied(adapter: &str, c: &Canonical) -> Option<Canonical> {
+    let mut e = c.clone();
+    match adapter {
+        "json" if c.is_object() => e = serde_json::json!({}),
+        "json" if c.is_array() => e = serde_json::json!([]),
+        "xlsx" => e["sheets"].as_array_mut()?.iter_mut().for_each(|s| {
+            s["cells"] = serde_json::json!({});
+        }),
+        "pptx" => e["slides"].as_array_mut()?.iter_mut().for_each(|s| {
+            s["shapes"] = serde_json::json!([]);
+            s["notes"] = serde_json::json!("");
+            s["images"] = serde_json::json!({});
+        }),
+        _ => return None,
+    }
+    Some(e)
 }
 
 impl Repo {
@@ -112,18 +158,14 @@ impl Repo {
                 Ok((Box::new(r), m.size, m.content_hash))
             }
             Src::Work(p) => {
-                let size = fs::metadata(p).map_err(|e| Error::io(p, e))?.len();
-                Ok((
-                    Box::new(File::open(p).map_err(|e| Error::io(p, e))?),
-                    size,
-                    hash_path(p)?,
-                ))
+                let (r, size) = links::work_reader(p).map_err(|e| Error::io(p, e))?;
+                Ok((r, size, hash_path(p)?))
             }
         }
     }
 
     /// Canonical form of one file version, cached by content hash (SPEC §8.2).
-    fn canonical(
+    pub(crate) fn canonical(
         &self,
         reg: &Registry,
         adapter: &str,
@@ -179,9 +221,29 @@ impl Repo {
         Some(format!("data:{mime};base64,{}", b64(&b)))
     }
 
-    fn head_bytes(&self, s: &Src) -> Vec<u8> {
+    /// The bytes of one side without hashing it: reader, size and, for a stored file, its content hash.
+    fn open_raw(&self, s: &Src) -> Result<(Box<dyn Read + '_>, u64, Option<ObjectId>)> {
+        match s {
+            Src::Stored(l) => {
+                let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
+                let (size, hash) = (m.size, m.content_hash);
+                let r = ChunkReader {
+                    store: &self.store,
+                    chunks: m.chunks.into_iter(),
+                    cur: std::io::Cursor::new(vec![]),
+                };
+                Ok((Box::new(Counted(r)), size, Some(hash)))
+            }
+            Src::Work(p) => {
+                let (r, size) = links::work_reader(p).map_err(|e| Error::io(p, e))?;
+                Ok((Box::new(Counted(r)), size, None))
+            }
+        }
+    }
+
+    pub(crate) fn head_bytes(&self, s: &Src) -> Vec<u8> {
         let mut buf = vec![];
-        if let Ok((r, _, _)) = self.open_src(s) {
+        if let Ok((r, _, _)) = self.open_raw(s) {
             let _ = r.take(8192).read_to_end(&mut buf);
         }
         buf
@@ -331,6 +393,216 @@ impl Repo {
         }
     }
 
+    /// A new file: its content as additions, through the adapter chosen for it (a paragraph, row, cell or slide per
+    /// change), at most `limit` changes (0: its size only). Only the start of a text or table file is read, and a file
+    /// above `BIG_FILE` of another type is not parsed. Files without a readable view (unknown binary, `-diff`, a
+    /// failing adapter) show their size only. Nothing is written to the extraction cache.
+    #[allow(clippy::too_many_arguments)]
+    fn added_diff(
+        &self,
+        reg: &Registry,
+        path: &str,
+        src: &Src,
+        attrs: &butler_policy::Attrs,
+        o: &DiffOpts,
+        limit: usize,
+        previews: bool,
+    ) -> FileDiff {
+        // one open for the size, the type check and the content
+        let (mut rd, size, hash) = match self.open_raw(src) {
+            Ok((r, n, h)) => (Some(r), Some(n), h),
+            Err(_) => (None, None, None),
+        };
+        let mut head = vec![];
+        if let Some(r) = rd.as_mut() {
+            let _ = r.take(8192).read_to_end(&mut head);
+        }
+        let plain = || self.whole_file(path, "added", Op::Add, size, "", o.max_changes);
+        let note = |mut f: FileDiff, n: String| {
+            f.changeset.notes.push(n);
+            f
+        };
+        if limit == 0 {
+            return note(plain(), "Content not shown: too many new files.".into());
+        }
+        let r = attrs.resolve(path);
+        let adapter = reg.select(Path::new(path), &head, r.format.as_deref());
+        let id = adapter.id();
+        if r.diff == Some(false) || id == "binary" || size == Some(0) || rd.is_none() {
+            return plain();
+        }
+        let text_like = matches!(id, "text" | "csv");
+        if size.unwrap_or(0) > BIG_FILE && !text_like {
+            let mut f = plain();
+            f.changeset.adapter = id.into();
+            return note(f, format!("Large {id} file: only its size is shown."));
+        }
+        let opts = DiffOptions {
+            max_changes: limit,
+            show_recalc: o.show_recalc,
+            key: r.key.clone(),
+        };
+        let limits = Limits::default();
+        let mut partial = false;
+        let canon = (|| -> std::result::Result<Canonical, AdapterError> {
+            let total = size.unwrap_or(0);
+            let rest = rd.take().ok_or(AdapterError::Unsupported)?;
+            let mut rd = std::io::Cursor::new(std::mem::take(&mut head)).chain(rest);
+            if !text_like {
+                return guarded(|| adapter.extract(&mut rd, &limits));
+            }
+            // the start of the file is enough for a preview: about 512 bytes for each change, 16 KiB to 1 MiB
+            let cap = ((limit * 512) as u64).clamp(16 << 10, 1 << 20);
+            let mut buf = vec![];
+            rd.take(cap)
+                .read_to_end(&mut buf)
+                .map_err(|e| AdapterError::Io(e.to_string()))?;
+            if (buf.len() as u64) < total {
+                partial = true;
+                if let Some(i) = buf.iter().rposition(|b| *b == b'\n') {
+                    buf.truncate(i + 1);
+                }
+            }
+            guarded(|| adapter.extract(&mut buf.as_slice(), &limits))
+        })();
+        let made = canon.and_then(|c| {
+            let mut cs = ChangeSet::new(id, adapter.version(), &opts);
+            if id == "image" {
+                let s = |k: &str| c[k].to_string().trim_matches('"').to_string();
+                cs.push(Change::new(Op::Add, "image", "image").after(format!(
+                    "{}x{}, {}, {}",
+                    s("width"),
+                    s("height"),
+                    s("color"),
+                    s("format")
+                )));
+                return Ok(cs);
+            }
+            // Against nothing, document properties come out as "changed from null": only content is kept, and a
+            // new sheet or slide also lists what is in it (the same parts, emptied, are compared).
+            for l in [Some(Canonical::Null), emptied(id, &c)]
+                .into_iter()
+                .flatten()
+            {
+                for mut ch in guarded(|| adapter.diff(&l, &c, &opts))?.changes {
+                    if ch.op == Op::Modify && ch.before.as_deref().unwrap_or("").is_empty() {
+                        ch.op = Op::Add;
+                        ch.before = None;
+                    }
+                    // an empty paragraph or cell is not worth a line
+                    if ch.op == Op::Add && ch.after.as_deref().is_some_and(|a| a.trim().is_empty())
+                    {
+                        continue;
+                    }
+                    if ch.op == Op::Add {
+                        cs.push(ch);
+                    }
+                }
+            }
+            Ok(cs)
+        });
+        match made {
+            Ok(mut cs) if !cs.is_empty() => {
+                // a text file is one change holding all its lines: keep the first `limit` of them
+                for ch in cs.changes.iter_mut().filter(|c| c.kind == "lines") {
+                    if let Some(a) = ch.after.as_mut().filter(|a| a.lines().count() > limit) {
+                        *a = a.lines().take(limit).collect::<Vec<_>>().join("\n");
+                        cs.truncated = true;
+                    }
+                }
+                cs.truncated |= partial;
+                cs.path = path.into();
+                cs.new = hash.map(|h| h.to_hex());
+                if cs.truncated {
+                    cs.notes.push(if limit == PREVIEW_CHANGES {
+                        format!("Only the first {limit} changes of this new file are shown; ask for this file alone to see more.")
+                    } else {
+                        format!("Only the first {limit} changes of this new file are shown.")
+                    });
+                }
+                let preview = (previews && id == "image").then(|| Preview {
+                    old: None,
+                    new: self.data_uri(src, path),
+                });
+                FileDiff {
+                    path: path.into(),
+                    status: "added",
+                    changeset: cs,
+                    warnings: vec![],
+                    via_proxy: vec![],
+                    preview,
+                }
+            }
+            Ok(_) => plain(),
+            Err(e) => {
+                let mut f = plain();
+                f.warnings.push(format!(
+                    "adapter '{id}' failed on {path}: {e}; showing the size only"
+                ));
+                f
+            }
+        }
+    }
+
+    /// The new files of a comparison, in path order. One file alone gets up to `max_changes` changes; with several,
+    /// each gets a short preview and all together at most `max_changes`; the rest are listed by size only, and the
+    /// first of them carries a warning that says how many.
+    fn added_files(
+        &self,
+        reg: &Registry,
+        mut added: Vec<(String, Src)>,
+        attrs: &butler_policy::Attrs,
+        o: &DiffOpts,
+    ) -> Vec<FileDiff> {
+        added.sort_by(|a, b| a.0.cmp(&b.0));
+        let single = added.len() == 1;
+        let per = if single {
+            o.max_changes
+        } else {
+            PREVIEW_CHANGES.min(o.max_changes)
+        };
+        let mut budget = o.max_changes;
+        let mut out: Vec<FileDiff> = vec![];
+        let mut first_bare = None;
+        for (k, src) in &added {
+            let limit = per.min(budget);
+            // pictures are embedded in the page only for one file alone or small ones
+            let small = match src {
+                Src::Work(p) => fs::symlink_metadata(p).map_or(true, |m| m.len() <= 256 << 10),
+                Src::Stored(_) => true,
+            };
+            let f = self.added_diff(
+                reg,
+                k,
+                src,
+                attrs,
+                o,
+                limit,
+                o.previews && (single || small),
+            );
+            budget = budget.saturating_sub(f.changeset.changes.len().max(1));
+            if limit == 0 && first_bare.is_none() {
+                first_bare = Some(out.len());
+            }
+            out.push(f);
+        }
+        if let Some(i) = first_bare {
+            let n = out
+                .iter()
+                .filter(|f| {
+                    f.changeset
+                        .notes
+                        .iter()
+                        .any(|x| x.starts_with("Content not shown"))
+                })
+                .count();
+            out[i].warnings.push(format!(
+                "{n} new files are listed without their content (there are too many to read at once); name a file to see it."
+            ));
+        }
+        out
+    }
+
     /// Compare `a` (default HEAD) with `b` (default: the working tree). `paths` limits the files.
     pub fn diff(
         &self,
@@ -340,6 +612,28 @@ impl Repo {
         paths: &[String],
         o: &DiffOpts,
     ) -> Result<Vec<FileDiff>> {
+        self.diff_from(reg, Left::Rev(a), b, paths, o)
+    }
+
+    /// Like [`Repo::diff`], with an explicit left side. `Left::Nothing` needs `b`: each file of that version is
+    /// shown as added, with its content read through the adapters (a paragraph, row, cell or slide per change).
+    pub fn diff_from(
+        &self,
+        reg: &Registry,
+        from: Left,
+        b: Option<&str>,
+        paths: &[String],
+        o: &DiffOpts,
+    ) -> Result<Vec<FileDiff>> {
+        let (a, nothing) = match from {
+            Left::Rev(a) => (a, false),
+            Left::Nothing if b.is_none() => {
+                return Err(Error::User(
+                    "name the version to compare with nothing".into(),
+                ))
+            }
+            Left::Nothing => (None, true),
+        };
         let sel: Vec<String> = paths
             .iter()
             .map(|p| norm_user_path(p))
@@ -350,7 +644,18 @@ impl Repo {
                     .iter()
                     .any(|s| s.is_empty() || k == s || k.starts_with(&format!("{s}/")))
         };
-        let left = self.files_of(&self.resolve(a.unwrap_or("HEAD"))?)?;
+        // no versions yet: the working folder is compared with nothing
+        let left = if nothing || (a.is_none() && self.head_commit()?.is_none()) {
+            BTreeMap::new()
+        } else {
+            // two versions: the old copy of a reserved path is shown; against the folder it is not compared
+            let v = self.resolve(a.unwrap_or("HEAD"))?;
+            if b.is_some() {
+                self.files_of_all(&v)?
+            } else {
+                self.files_of(&v)?
+            }
+        };
         let (attrs, _) = butler_policy::Attrs::load(&self.root)?;
         let proxy_of = |src: &str| -> Vec<globset::GlobMatcher> {
             let name = src.rsplit('/').next().unwrap_or(src);
@@ -384,21 +689,16 @@ impl Repo {
                 .ok()
         };
         let mut out = vec![];
+        // new files: their content is read afterwards, within a total limit
+        let mut added: Vec<(String, Src)> = vec![];
         // (path, left, right) for files that exist on both sides and differ
         let mut pairs: Vec<(String, Src, Src)> = vec![];
         match b {
             Some(rb) => {
-                let right = self.files_of(&self.resolve(rb)?)?;
+                let right = self.files_of_all(&self.resolve(rb)?)?;
                 for (k, r) in &right {
                     match left.get(k) {
-                        None if under(k) => out.push(self.whole_file(
-                            k,
-                            "added",
-                            Op::Add,
-                            size_of(r),
-                            "",
-                            o.max_changes,
-                        )),
+                        None if under(k) => added.push((k.clone(), Src::Stored(*r))),
                         Some(l) if l.id != r.id && under(k) => {
                             pairs.push((k.clone(), Src::Stored(*l), Src::Stored(*r)))
                         }
@@ -421,8 +721,7 @@ impl Repo {
             None if a.is_none() => {
                 let st = self.status(false)?;
                 for k in st.added.iter().filter(|k| under(k)) {
-                    let sz = fs::metadata(self.root.join(k)).ok().map(|m| m.len());
-                    out.push(self.whole_file(k, "added", Op::Add, sz, "", o.max_changes));
+                    added.push((k.clone(), Src::Work(self.root.join(k))));
                 }
                 for k in st.deleted.iter().filter(|k| under(k)) {
                     out.push(self.whole_file(
@@ -461,14 +760,7 @@ impl Repo {
                 for f in walked.files.iter().filter(|f| under(&f.rel)) {
                     seen.insert(f.rel.clone());
                     match left.get(&f.rel) {
-                        None => out.push(self.whole_file(
-                            &f.rel,
-                            "added",
-                            Op::Add,
-                            Some(f.size),
-                            "",
-                            o.max_changes,
-                        )),
+                        None => added.push((f.rel.clone(), Src::Work(f.abs.clone()))),
                         Some(l) if self.manifest_hash(l)? != hash_path(&f.abs)? => {
                             pairs.push((f.rel.clone(), Src::Stored(*l), Src::Work(f.abs.clone())))
                         }
@@ -487,6 +779,7 @@ impl Repo {
                 }
             }
         }
+        out.extend(self.added_files(reg, added, &attrs, o));
         let mut cache: HashMap<&str, FileDiff> = pairs
             .iter()
             .filter(|p| under(&p.0))

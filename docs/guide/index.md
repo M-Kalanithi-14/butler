@@ -1,66 +1,49 @@
-# Butler and Alfred for beginners
+# Start here
 
-Butler keeps a history of a folder. Every time you save a version, it remembers exactly what the files looked like, so you can see what changed and go back if you need to. It works for any kind of file, but it understands common formats well: a Word document is compared by paragraph, a spreadsheet export by row, and a photo by its picture rather than its bytes.
+Butler and Alfred keep every version of your files. You can see what changed. You can get an old file back. This guide is for people who have never used version control. You do not need to know anything first.
 
-You do not need to know anything about version control to start. This guide explains the ideas in plain words, then shows you each part of the tool.
+## Two programs, one history
 
-## Two programs, one engine
+- **Alfred** is a window with buttons. Choose it if you like to click.
+- **Butler** is a program that you type commands to. Choose it if you like to type, or if you want to automate work.
 
-- **Butler** is the engine and the command line. You type commands such as `butler commit`. It is the program that does the work.
-- **Alfred** is the desktop window. It does the same things as Butler, with buttons instead of typed commands, and it can be used in English, Hindi or Tamil.
+Both programs read and write the same history. You can use one today and the other tomorrow. Nothing is lost.
 
-Alfred and Butler read the same folder history, so what you save in one shows up in the other.
+> **Tip:** If you are not sure, start with Alfred. You can add Butler later.
 
-## Install
+## Which pages should I read?
 
-Download both from the release pages: [Butler 1.1.0](https://github.com/M-Kalanithi-14/butler/releases/tag/v1.1.0) and [Alfred 1.2.2](https://github.com/M-Kalanithi-14/butler/releases/tag/alfred-v1.2.2). The files are for Windows, 64-bit.
+<!-- steps -->
 
-| You want | Download | What to do |
-| --- | --- | --- |
-| The window | `Alfred_1.2.2_x64-setup.exe` | Run it and follow the steps. Start Alfred from the Start menu. |
-| The command line | `butler-1.1.0-windows-x64.exe` | Rename it to `butler.exe` and put it in a folder on your PATH, or in a folder you open in a terminal. |
-| A check of the files | `SHA256SUMS.txt` | It is on each release page. Compare the sum of your download with the one in this file. |
+1. Read [What is version control?](what-is-version-control.md). It takes three minutes. It explains the ideas with an everyday example.
+2. Follow [Install](install.md). It tells you what to download and how to check it.
+3. Choose your program:
+    - For Alfred, read [Alfred: your first ten minutes](alfred-first-steps.md).
+    - For Butler, read [The terminal in five minutes](terminal.md) first. Then read [Butler: your first ten minutes](butler-first-steps.md).
+4. Keep [How do I...?](how-do-i.md) open. It answers common questions, with the Alfred way and the Butler way.
 
-**Windows may warn you.** The installers are not code-signed yet, so Windows SmartScreen can show "Windows protected your PC". Check the SHA-256 sum first. If the sum matches the file in `SHA256SUMS.txt`, choose **More info** and then **Run anyway**.
+The other pages are for looking things up.
 
-To check a sum in PowerShell, run `Get-FileHash .\Alfred_1.2.2_x64-setup.exe -Algorithm SHA256` in the folder where you saved the file.
+| Page | Use it when |
+| --- | --- |
+| [Alfred, screen by screen](alfred.md) | You want to know what a button or a message means. |
+| [Every command](commands.md) | You want to know what a Butler command or option does. |
+| [When something goes wrong](problems.md) | You see a message that you do not understand. |
+| [Words explained](words.md) | You meet a word that you do not know. |
+| [What is new](whats-new.md) | You want to know what changed in this release. |
 
-To check that the command line works, open a terminal and run:
+## A word about words
 
-```console
-butler --version
-```
+Some words in this guide are special. Examples are *repository*, *version* and *branch*. Each one is explained the first time it appears. It is also linked to [Words explained](words.md). Click the link to read the meaning.
 
-You should see `butler 1.1.0`.
+## What Butler works with
 
-## The ideas in plain words
+Butler saves any file. It also reads many kinds of file, so that it can show you what changed. It reads Word, Excel and PowerPoint files, PDF files, pictures, DICOM medical images, CSV tables, JSON files, notebooks and plain text. For any other kind of file, it saves the whole file and says that it cannot show the change in detail.
 
-**Folder.** The normal folder on your computer that holds your files, such as `C:\demo\project`.
+## Where your files stay
 
-**Repository.** A folder that Butler watches. Butler stores its history in a hidden folder called `.butler` inside it. Making one is called *initialising* a repository. Your files stay where they are.
+Your files stay in your folder, as they always were. Butler adds one hidden folder, named `.butler`. The history is in it. Do not edit that folder by hand.
 
-**Version.** A saved picture of the folder at one moment, with a short message such as "First draft of methods". Each version has an id, a short code such as `8df04a36ac63`, that you can use to refer to it. Butler calls saving a version a *commit*.
-
-**Changes.** The files that differ from the last version. You see them before you save. Alfred lists them under **Changes**.
-
-**Diff.** A comparison of two versions, or of a version and your current files. A diff names what changed in a way that fits the file: "paragraph 2 changed" in a Word file, "row 3 added" in a spreadsheet export.
-
-**Branch.** A separate line of work. Use one to try a new idea, such as a second draft or a different analysis, without touching the main line. You can switch between branches. Your files change to match the branch you are on.
-
-**Milestone.** A version with a name you can remember, such as `draft-1` or `submitted`. It is a bookmark on a version. Milestones are useful for the versions other people will read.
-
-**Lock.** A note that says "I am editing this file". Other people who look at the file see the lock. A lock does not stop anyone, but it stops a surprise: two people editing one Word file at the same time.
-
-**Remote.** Another folder where you keep a copy of your versions, such as a backup drive or a folder in a cloud app. You send versions to it with `push` and get versions from it with `pull`. Butler only copies files there; no server is needed.
-
-**Autosave.** While the `butler watch` command runs in a terminal, Butler saves your work by itself after you stop typing for a while. The saves go on a hidden branch. Only the command line makes them: Alfred can neither make nor show them. Your next normal save, in the command line or in Alfred, removes the autosaves of that branch, so run `butler squash-autosave` first if you want to keep them as one version. The clinical profile refuses autosave.
-
-**Review.** A note from someone else about a version: they can approve it, comment on it or ask for changes. Reviews are recorded with the version.
-
-## Where to go next
-
-- [First steps](first-steps.html) walks through a first project in about ten minutes.
-- [Every command](commands.html) lists every `butler` command and option, each with an example.
-- [Alfred, screen by screen](alfred.html) explains each part of the window.
+> **Note:** The history is on your computer only. Nothing is sent over the internet unless you choose to copy it to another place. See [Sharing](how-do-i.md#share-your-work-with-someone-else).
 
 > **Note:** Which file types Butler reads inside, and how each kind of file is saved: see [File types](https://m-kalanithi-14.github.io/butler/file-types/).

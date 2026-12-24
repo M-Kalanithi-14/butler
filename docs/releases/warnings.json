@@ -3,7 +3,7 @@
     {
       "id": "untrusted-remote",
       "title": "Clone and pull only from people you trust",
-      "what": "A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project when you use `butler clone` or `butler pull`. This can start foreign programs on your computer.",
+      "what": "`butler clone` and `butler pull` did not check the file paths in a remote folder. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project, for example a Git hook. Git then starts that program at your next Git command. The repaired version checks every path before it writes, refuses such a version and changes nothing.",
       "not_affected": "You, if you never use clone or pull, or use them only with your own folders. In Alfred 1.1.0 and later, Get (pull) is switched off.",
       "affected": {
         "butler": [
@@ -15,13 +15,34 @@
         ]
       },
       "fixed_in": {
-        "butler": null,
-        "alfred": null
+        "butler": "1.2.0",
+        "alfred": "1.1.0"
       },
-      "planned": "Butler 1.2.0 will repair this.",
+      "planned": "",
       "fix": [
         "Use `butler clone` and `butler pull` only with folders from people you trust.",
         "If you have Alfred 1.0.0, do not use Get (pull) with a folder from somebody else. Download the newest Alfred."
+      ]
+    },
+    {
+      "id": "gc-unreadable",
+      "title": "butler gc can delete saved versions when it cannot read the project's hidden folder",
+      "what": "`butler gc` removes stored data that no version uses. If it cannot read the hidden folder `.butler/refs` at that moment, for example because of missing permission or a network drive with an error, it can take saved versions for unused and delete their data when it is older than 14 days. Data that an earlier `butler gc` packed stays, and the files in your project folder stay.",
+      "not_affected": "You, if you never use `butler gc`. Alfred never runs it, and it is switched off in projects with the clinical profile.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0"
+        ],
+        "alfred": []
+      },
+      "fixed_in": {
+        "butler": "1.2.0",
+        "alfred": null
+      },
+      "planned": "",
+      "fix": [
+        "Do not use `butler gc` before you update."
       ]
     },
     {
@@ -43,10 +64,10 @@
         ]
       },
       "fixed_in": {
-        "butler": null,
-        "alfred": null
+        "butler": "1.2.0",
+        "alfred": "1.3.0"
       },
-      "planned": "Butler 1.2.0 and Alfred 1.3.0 will repair this.",
+      "planned": "",
       "fix": [
         "Do not use Butler or Alfred in a folder that is also a Git repository, if you can avoid it.",
         "If you must: before you save the first version, make a file named `.butlerignore` in the project folder, with the line `.git/`.",
@@ -73,10 +94,10 @@
         ]
       },
       "fixed_in": {
-        "butler": null,
-        "alfred": null
+        "butler": "1.2.0",
+        "alfred": "1.3.0"
       },
-      "planned": "Butler 1.2.0 and Alfred 1.3.0 will repair this.",
+      "planned": "",
       "fix": [
         "Open a terminal in the project folder and run `butler status`. It shows the missing file as deleted. If you have only Alfred, download the butler command line first; it works on the same project.",
         "Do not save a version before the file is back.",
@@ -102,10 +123,10 @@
         ]
       },
       "fixed_in": {
-        "butler": null,
-        "alfred": null
+        "butler": "1.2.0",
+        "alfred": "1.3.0"
       },
-      "planned": "Butler 1.2.0 and Alfred 1.3.0 will repair this.",
+      "planned": "",
       "fix": [
         "After each lock, run `chmod go-w <file>` in the project folder, with the name of the locked file. This takes the write permission from all other users.",
         "To check a file, run `ls -l <file>`. It must show `w` only once, for you, for example `-rw-r--r--`."

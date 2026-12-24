@@ -32,7 +32,7 @@ The main session runs on Opus. It is the architect and orchestrator and does not
 
 1. **Spec (main session).** Look in `docs/specs/` for a spec of the same feature and edit it; else copy `docs/specs/_TEMPLATE.md` to `docs/specs/<feature-slug>.md`. Ask if a requirement is not clear. Raise the spec version and add one change-log line per edit. Show a short summary and wait for approval.
 2. **Implement (`implementer`, Sonnet).** One task (spec section 6) per call; give only the spec path and task ID. Do not pass `model`. Tasks that edit the same files run in sequence.
-3. **Review (`reviewer`, Sonnet).** After each task, send the changed files and spec path. Return a BLOCKER to `implementer`, at most 2 times, then stop and report.
+3. **Review (`reviewer`, Sonnet).** After each task, send the changed files and spec path. Return a BLOCKER to `implementer`, at most 2 times. If the review still fails, start a new `implementer` with `effort: high`, giving it the open findings and what was tried. If that also fails, stop and report.
 4. **Test (`test-runner`, Haiku).** Send the spec path. Send failures to `implementer`, then review and test again.
 5. **Close (main session).** Update each acceptance criterion's status. If the code differs from the spec for a valid reason, change the spec. Report done, open items, deviations.
 

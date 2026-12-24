@@ -256,14 +256,32 @@ pub struct ProvRecord {
     pub extra: Extra,
 }
 
+/// How a change of the folder that did not finish is waiting (see `Error::Stopped`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopState {
+    /// Stopped part-way; `butler recover` puts the folder back.
+    Stopped,
+    /// It had finished; only its record is left over.
+    Finished,
+    /// The record is cut or unreadable text; only `butler recover --discard` goes on.
+    Damaged,
+    /// The record is held by another program right now; try again.
+    Locked,
+}
+
 /// Errors. Every message says what failed, where, and a next step (SPEC N12).
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
     User(String),
+    /// A command is refused because an earlier change of the folder is waiting. `state` is for programs,
+    /// `text` for people.
+    #[error("{text}")]
+    Stopped { state: StopState, text: String },
     #[error("ref {name} changed while updating it; run the command again")]
     RefConflict { name: String },
-    #[error("repository is locked by another process ({0}); wait, or run `butler unlock-repo --force` if it is stale")]
+    #[error("another Butler command is working on this folder ({0}); wait a moment and try again")]
     RepoLocked(String),
     #[error("integrity error: {0}; run `butler fsck --full` to find damaged objects")]
     Integrity(String),
@@ -286,7 +304,7 @@ impl Error {
     /// CLI exit code (SPEC §13.1).
     pub fn exit_code(&self) -> i32 {
         match self {
-            Error::User(_) => 1,
+            Error::User(_) | Error::Stopped { .. } => 1,
             Error::RefConflict { .. } | Error::RepoLocked(_) | Error::Conflict(_) => 2,
             Error::Integrity(_) => 3,
             Error::Policy(_) => 4,

@@ -1,13 +1,58 @@
 # Changelog
 
 > [!WARNING]
-> **Known problems that are not repaired yet** (Butler 1.0.0 and 1.1.0, Alfred 1.0.0 to 1.2.2). This is not a new release.
-> - Use `butler clone` and `butler pull` only with folders from people you trust. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project. This can start foreign programs on your computer.
-> - Butler and Alfred also save the hidden `.git` folder. Do not use them in a folder that is also a Git repository. Before you save the first version, make a file named `.butlerignore` with the line `.git/`. This does not help when `.git` is already saved.
-> - A file name that changes only in letter case on one branch can go missing on Windows after you change the branch. Run `butler status`, do not save a version, then run `butler restore <file>`.
-> - On Linux and macOS (only when built from the source code), `butler lock` gives write permission to all users of the computer. After each lock, run `chmod go-w <file>`.
+> **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair: clone and pull could write into hidden folders, the `.git` folder was saved, `butler gc` could delete saved versions, a file could go missing after a branch change, and a lock gave write permission to all users on Linux and macOS.
 >
-> Butler 1.2.0 and Alfred 1.3.0 will repair them. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
+> Update with `butler update`, or in Alfred with Settings > Updates. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
+
+## Butler 1.2.0 and Alfred 1.3.0 (2026-12-24)
+
+### Security
+- A harmful remote folder could place files in the hidden `.git` and `.butler` folders of a project through `butler clone` and `butler pull` (Butler 1.0.0 and 1.1.0; in Alfred only Get in 1.0.0). A file placed there, for example a Git hook, can start a foreign program. Butler now checks every path before it writes, refuses such versions and changes nothing. This also covers short names of Windows (`GIT~1`), other spellings and links.
+- On Linux and macOS, `butler lock` gave write permission to all users of the computer. Now only the owner of the file gets it. This concerned only programs built from the source code.
+
+### Added in both programs
+- Search in every version, also inside Word, Excel and PowerPoint files (`butler search`).
+- Who changed this: the last version and person for each line, row or paragraph (`butler blame`).
+- Undo a version with a new one (`butler revert`), take one version from another branch (`butler pick`), put changes aside (`butler stash`), edit the last message (`butler commit --amend`).
+- Branch graph: beside the versions in Alfred, as a PNG file with `butler graph`.
+- Autosaves stay after you save a version. They are listed, can be restored, and are removed after 30 days (you can change this or turn it off).
+- Update choices: never, tell me, download and tell me, download and install.
+- Safe folder changes: a command that changes the folder puts everything back when a step fails. After a power cut, `butler recover` or a banner in Alfred offers the repair.
+- Symbolic links are saved and written back as links. On Windows this needs Developer Mode.
+- Dates show how long ago they were.
+- A new guide for beginners, and one link to ask a question or share feedback.
+
+### Added in Butler 1.2.0
+- An installer with a window, for everyone or only for you, that adds Butler to PATH.
+- One line in PowerShell installs or updates Butler for you only, without administrator rights; with `-Alfred` also Alfred.
+- `butler shell install` adds Butler to the right-click menu of the File Explorer. `butler path` adds it to PATH, removes it and restores an older PATH.
+- `butler resolve --keep mine` or `--keep theirs`; `butler config set --global`.
+
+### Added in Alfred 1.3.0
+- A guided tour, a merge screen, a clearer look in light, dark and black.
+- Warning for unverified languages (Tamil and Hindi).
+- Autosave while you work, the list of autosaves, and the settings for old ones.
+
+### Changed
+- An empty message is refused. `butler commit --amend` names the changed files that it takes into the version.
+- A file name that Windows cannot tell from another one (only the letter case differs) is refused.
+
+### Fixed
+- `butler gc` could delete stored versions when the hidden folder `.butler/refs` could not be read at that moment (Butler 1.0.0 and 1.1.0). Now it stops and deletes nothing.
+- Alfred could save a version to another branch than the one it showed, when a second window or the command line had changed the branch. Now it refuses, shows the new branch and keeps your message.
+- Versions made outside the window now appear in Alfred.
+- A damaged review could let the automatic clean-up remove autosaves that only this review kept. Now the clean-up removes nothing.
+- After F5, the comparison in Alfred could stay empty.
+- Butler and Alfred no longer save or change the hidden folders of Git, Mercurial and Subversion. Versions of older releases may still hold a copy of `.git`. If an access key was written in its settings, replace that key.
+- On Windows, a file whose name changed only in letter case could go missing after a change of the branch.
+- On Linux and macOS, links were not restored.
+- When `butler update` of 1.1.0 failed in the middle of the exchange, `butler.exe` could be missing. If this happens during the update to 1.2.0, download Butler again; your projects are not touched.
+
+### Known limits
+- Alfred cannot send or get versions yet; use `butler push` and `butler pull`.
+- The installers are not code-signed, so Windows can show a warning.
+- The check for personal data reads DICOM headers and CSV column names only.
 
 ## Alfred 1.2.2 (2026-12-23)
 

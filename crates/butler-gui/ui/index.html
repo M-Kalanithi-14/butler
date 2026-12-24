@@ -6,6 +6,7 @@
 <title>Alfred</title>
 <link rel="icon" href="icon.png" type="image/png">
 <link rel="stylesheet" href="style.css">
+<script src="tour.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -14,59 +15,147 @@
   <div class="brand"><img src="icon.png" width="28" height="28" alt="">
   <div><h1 data-i18n="app.title">Alfred</h1><small data-i18n="app.tagline">Version control for people who work with files</small></div></div>
   <nav aria-label="Main" id="nav">
-    <button data-view="home" data-i18n="nav.home">Folders</button>
-    <button data-view="changes" data-i18n="status.title" data-needs-repo>Changes</button>
-    <button data-view="versions" data-i18n="timeline.title" data-needs-repo>Versions</button>
-    <button data-view="branches" data-i18n="nav.branches" data-needs-repo>Branches</button>
-    <button data-view="settings" data-i18n="nav.settings">Settings</button>
-    <button data-view="about" data-i18n="nav.about">About</button>
+    <button data-view="home"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span data-i18n="nav.home">Folders</span></button>
+    <button data-view="changes" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg><span data-i18n="status.title">Changes</span></button>
+    <button data-view="versions" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span data-i18n="timeline.title">Versions</span></button>
+    <button data-view="branches" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span data-i18n="nav.branches">Branches</span></button>
+    <button data-view="settings"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg><span data-i18n="nav.settings">Settings</span></button>
+    <button data-view="about"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span data-i18n="nav.about">About</span></button>
   </nav>
   <label for="lang" data-i18n="lang.label">Language</label>
   <select id="lang"></select>
 </aside>
 <div class="content">
+<div id="lang-warn" class="lang-warn" role="status" hidden>
+  <svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+  <div class="lw-text">
+    <p class="lw-own"><strong data-lw="lang.warn.word"></strong> <span data-lw="lang.warn.text"></span></p>
+    <p class="lw-en" lang="en"><strong data-lw="lang.warn.word"></strong> <span data-lw="lang.warn.text"></span></p>
+    <a class="feedback lw-report" hidden target="_blank" rel="noopener"><span class="lw-own" data-lw="lang.warn.report"></span> <span class="lw-en" lang="en" data-lw="lang.warn.report"></span></a>
+  </div>
+</div>
 <div id="error" role="alert" hidden></div>
 <div id="upd-banner" class="banner" role="status" hidden>
   <span id="upd-banner-text"></span>
   <button id="upd-banner-install" class="primary" data-i18n="update.install">Download and install</button>
+  <button id="upd-banner-try" class="primary" data-i18n="update.try_now" hidden>Try now</button>
   <button id="upd-banner-close" data-i18n="update.later">Later</button>
 </div>
+<div id="recover-banner" class="banner stopped" hidden>
+  <div>
+    <p id="recover-text"></p>
+    <p id="recover-left" class="meta" hidden></p>
+    <p id="recover-what" class="meta" data-i18n="recover.what">Putting the folder back puts back only the files that the stopped step touched. Other unsaved work stays as it is.</p>
+  </div>
+  <div class="actions">
+    <button id="recover-go" class="primary" data-i18n="recover.go">Put the folder back</button>
+    <button id="recover-aside" data-i18n="recover.aside" hidden>Set the kept copies aside</button>
+  </div>
+  <div id="recover-confirm" role="group" aria-labelledby="recover-confirm-title" hidden>
+    <h2 id="recover-confirm-title" tabindex="-1" data-i18n="recover.aside.title">Set the kept copies aside?</h2>
+    <p data-i18n="recover.aside.text">Alfred moves the originals it kept for the stopped change into a new folder next to your project.</p>
+    <p data-i18n="recover.aside.half">Afterwards the project folder may be only half switched.</p>
+    <button id="recover-aside-go" class="primary" data-i18n="recover.aside.go">Set aside</button>
+    <button id="recover-aside-cancel" data-i18n="recover.aside.cancel">Cancel</button>
+  </div>
+</div>
 <p id="notice" role="status"></p>
+<p id="closing-note" class="closing-note" role="status" hidden></p>
+<p id="sr-live" class="sr-only" role="status" aria-live="polite"></p>
 
 <section id="v-home" data-view="home" class="view" aria-labelledby="h-home">
   <h2 id="h-home" data-i18n="welcome.title">Welcome to Alfred</h2>
-  <p data-i18n="welcome.text">Alfred keeps every version of your documents.</p>
-  <div class="row">
-    <label for="path" data-i18n="open.path">Folder path</label>
+  <p class="hint-text" data-i18n="welcome.text">Alfred keeps every version of your documents.</p>
+  <p class="hint-text" data-i18n="welcome.how">Choose a folder, then press Open.</p>
+  <div class="field"><label for="path" data-i18n="open.path">Folder path</label>
+  <div class="row" id="open-row">
     <input id="path" type="text" size="40" autocomplete="off">
     <button id="browse" data-i18n="welcome.browse">Choose folder...</button>
-  </div>
+  </div></div>
   <div class="row">
     <button id="open" class="primary" data-i18n="open.button">Open</button>
     <button id="create" data-i18n="create.button">Create repository here</button>
   </div>
   <h3 data-i18n="welcome.recent">Recent folders</h3>
   <ul id="recent" class="list"></ul>
-  <p id="recent-empty" class="empty" data-i18n="welcome.none">No recent folders yet.</p>
+  <p id="recent-empty" class="empty callout" data-i18n="welcome.none">No recent folders yet.</p>
 </section>
 
 <main id="app" hidden>
   <section data-view="changes" class="view" aria-labelledby="h-status">
-    <h2 id="h-status" data-i18n="status.title">Changes</h2>
-    <p id="clean" class="empty" data-i18n="status.clean" hidden>Nothing has changed.</p>
+    <h2 id="h-status" tabindex="-1" data-i18n="status.title">Changes</h2>
+    <p class="hint-text" data-i18n="changes.hint">Files changed since your last version.</p>
+    <p id="status-err" class="callout error-box" role="alert" hidden></p>
+    <div id="changes-box">
+    <p id="clean" class="empty callout" data-i18n="status.clean" hidden>Nothing has changed.</p>
+    <p id="other-vcs" class="hint-text" data-i18n="status.othervcs" hidden>The latest version holds files of Git or another version control system. Alfred never changes them in your folder. Your next version leaves them out; older versions keep them.</p>
     <ul id="status" class="list"></ul>
+    </div>
     <div class="row">
       <button id="save" class="primary" data-i18n="commit.button">Save a version</button>
-      <span class="hint-wrap"><button id="push" disabled aria-disabled="true" aria-describedby="push-tip" data-i18n="sync.push">Send (push)</button><button type="button" class="hint" aria-describedby="push-tip" data-i18n-label="sync.hint" aria-label="About remote sync">?</button><span id="push-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
-      <span class="hint-wrap"><button id="pull" disabled aria-disabled="true" aria-describedby="pull-tip" data-i18n="sync.pull">Get (pull)</button><button type="button" class="hint" aria-describedby="pull-tip" data-i18n-label="sync.hint" aria-label="About remote sync">?</button><span id="pull-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
+      <span class="hint-wrap"><button id="push" disabled aria-disabled="true" aria-describedby="push-tip" data-i18n="sync.push">Send (push)</button><button type="button" class="hint" aria-describedby="push-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About remote sync" aria-label="About remote sync">?</button><span id="push-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
+      <span class="hint-wrap"><button id="pull" disabled aria-disabled="true" aria-describedby="pull-tip" data-i18n="sync.pull">Get (pull)</button><button type="button" class="hint" aria-describedby="pull-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About remote sync" aria-label="About remote sync">?</button><span id="pull-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
     </div>
+    <h3 data-i18n="stash.title">Stashed changes</h3>
+    <p class="hint-text" data-i18n="stash.hint">Set your working changes aside and bring them back later. Stashes stay on this computer and are never sent.</p>
+    <div class="field" id="stash-row"><label for="st-note" data-i18n="stash.note">Note for this stash (optional)</label>
+    <div class="row">
+      <input id="st-note" type="text" autocomplete="off" data-tour="stash-note">
+      <button id="st-push" data-tour="stash-push" data-i18n="stash.push">Stash changes</button>
+    </div></div>
+    <p id="stash-empty" class="empty callout" data-i18n="stash.empty" hidden>No stashed changes.</p>
+    <ul id="stashes" class="list"></ul>
   </section>
   <section data-view="versions" class="view" aria-labelledby="h-time">
     <h2 id="h-time" data-i18n="timeline.title">Versions</h2>
-    <p id="timeline-empty" class="empty" data-i18n="timeline.empty" hidden>No versions yet.</p>
-    <ul id="timeline" class="list"></ul>
+    <p class="hint-text" data-i18n="versions.hint">Every saved version, newest first.</p>
+    <form id="search-form" role="search" class="search">
+      <div class="row">
+        <input id="s-text" type="text" required autocomplete="off" aria-label="Text to find" data-i18n-label="search.text" data-i18n-placeholder="search.text" placeholder="Text to find" data-tour="search-text">
+        <button type="submit" id="s-go" class="primary" data-tour="search-go" data-i18n="search.go">Search</button>
+        <button type="button" id="s-more" class="quiet" aria-expanded="false" aria-controls="s-more-box" data-i18n="search.more">More options</button>
+      </div>
+      <div id="s-more-box" class="row" hidden>
+        <label class="inline"><input id="s-regex" type="checkbox" data-tour="search-regex"> <span data-i18n="search.regex">Pattern (regular expression)</span></label>
+        <label for="s-path" data-i18n="search.path">Only files matching (for example *.docx)</label>
+        <input id="s-path" type="text" autocomplete="off" data-tour="search-path">
+      </div>
+    </form>
+    <p id="s-empty" class="empty callout" data-i18n="search.empty" hidden>Nothing found in the history yet.</p>
+    <ul id="s-results" class="list"></ul>
+    <div class="graph-tools">
+      <label class="inline" for="g-all"><input id="g-all" type="checkbox" role="switch"> <span data-i18n="graph.all">Show all branches</span></label>
+    </div>
+    <p id="timeline-empty" class="empty callout" data-i18n="timeline.empty" hidden>No versions yet.</p>
+    <div id="tl-pane" class="timeline-pane" role="region" data-i18n-label="graph.pane" aria-label="Versions and branch graph">
+      <div class="timeline-wrap">
+        <div id="graph-slot" class="graph-slot"></div>
+        <div class="timeline-col">
+          <ul id="timeline" class="list"></ul>
+          <div id="g-older" class="row" hidden>
+            <span class="hint-text" data-i18n="graph.older">Older versions are not shown.</span>
+            <button id="g-more" data-i18n="graph.more">Show older versions</button>
+          </div>
+        </div>
+      </div>
+      <div id="graph-bar" class="graph-bar" aria-hidden="true" tabindex="-1" hidden><div></div></div>
+    </div>
+    <div id="v-error" class="row load-error" role="alert" hidden><span id="v-error-text"></span><button id="v-error-retry" data-i18n="load.retry">Try again</button></div>
+    <div id="version-actions" class="row" hidden>
+      <p class="hint-text" data-i18n="version.hint">Actions for the version you selected.</p>
+      <button id="v-revert" data-tour="version-revert" data-i18n="version.revert">Revert this version</button>
+      <button id="v-pick" data-tour="version-pick" data-i18n="version.pick" hidden>Copy this change to the current branch</button>
+      <button id="v-amend" data-tour="version-amend" data-i18n="version.amend">Edit last message</button>
+      <p id="v-revert-hint" class="meta" data-i18n="version.revert_hint">Makes a new version that undoes this one. Nothing is deleted.</p>
+      <p class="meta" data-i18n="version.amend_hint">Changes the message of the latest version. Pushed, reviewed or signed versions cannot be changed.</p>
+      <div id="v-amend-box" class="row" hidden>
+        <label for="v-amend-msg" data-i18n="version.amend_label">New message</label>
+        <input id="v-amend-msg" type="text" autocomplete="off" data-tour="version-amend-msg">
+        <button id="v-amend-save" class="primary" data-tour="version-amend-save" data-i18n="version.amend_save">Save message</button>
+      </div>
+    </div>
     <h3 data-i18n="review.title">Reviews</h3>
-    <p id="reviews-empty" class="empty" data-i18n="review.empty">No reviews yet.</p>
+    <p id="reviews-empty" class="empty callout" data-i18n="review.empty">No reviews yet.</p>
     <ul id="reviews" class="list"></ul>
     <div id="review-actions" class="row" hidden>
       <label for="rmsg" data-i18n="review.message">Message</label>
@@ -76,74 +165,249 @@
       <button data-verdict="comment" data-i18n="review.comment">Add comment</button>
       <button data-verdict="changes" data-i18n="review.changes">Ask for changes</button>
     </div>
+    <div id="autosaves-box">
+      <h3 id="as-heading" tabindex="-1" data-i18n="autosaves.title">Autosaves</h3>
+      <div id="autosaves-intro">
+        <p class="hint-text" data-i18n="autosaves.hint">Safety copies that Alfred made while you worked, newest first.</p>
+        <p id="as-list-status" class="meta"></p>
+        <div class="row"><button id="as-settings" class="quiet" data-i18n="autosaves.settings">Autosave settings</button></div>
+      </div>
+      <p id="as-clinical-list" class="hint-text" data-i18n="autosaves.clinical" hidden>Autosave is off in the clinical profile.</p>
+      <p id="as-result" class="meta" role="status" aria-live="polite"></p>
+      <section id="as-detail" class="card" aria-labelledby="as-detail-title" hidden>
+        <h4 id="as-detail-title" tabindex="-1"></h4>
+        <p id="as-detail-sum" class="meta"></p>
+        <p id="as-detail-note" class="hint-text" data-i18n="autosaves.no_base" hidden>Nothing earlier to compare with.</p>
+        <div class="row" id="as-actions">
+          <button id="as-look" data-i18n="autosaves.look">See the changes</button>
+          <button id="as-bring" data-i18n="autosaves.bring">Bring back these files</button>
+          <button id="as-copy" data-i18n="autosaves.copy">Save a copy to another folder</button>
+          <button id="as-version" data-i18n="autosaves.version">Save as a version</button>
+          <button id="as-delete" data-i18n="autosaves.delete">Delete</button>
+          <button id="as-close" class="quiet" data-i18n="autosaves.close">Close</button>
+        </div>
+        <div id="as-panel" role="group" aria-labelledby="as-panel-title" hidden>
+          <h4 id="as-panel-title"></h4>
+          <p id="as-panel-text"></p>
+          <p id="as-panel-counts" class="hint-text" hidden></p>
+          <p id="as-panel-extra" class="hint-text" hidden></p>
+          <div id="as-copy-field" class="field" hidden>
+            <label for="as-to" data-i18n="autosaves.copy_to">Folder to put the copy in</label>
+            <div class="row"><input id="as-to" type="text" autocomplete="off"><button id="as-browse" data-i18n="autosaves.choose">Choose folder...</button></div>
+          </div>
+          <div id="as-msg-field" class="field" hidden>
+            <label for="as-msg" data-i18n="autosaves.version_msg">Message for the version</label>
+            <input id="as-msg" type="text" autocomplete="off">
+          </div>
+          <div class="row"><button id="as-go" class="primary"></button><button id="as-cancel" data-i18n="autosaves.cancel">Cancel</button></div>
+        </div>
+        <iframe id="as-diff" title="Autosave changes preview" data-i18n-title="autosaves.diff_frame" sandbox="" hidden></iframe>
+      </section>
+      <p id="autosaves-empty" class="empty callout" data-i18n="autosaves.empty" hidden>No autosaves yet.</p>
+      <div id="autosaves"></div>
+      <div id="as-more-row" class="row" hidden>
+        <span id="as-shown" class="meta"></span>
+        <button id="as-more" data-i18n="autosaves.more">Show more</button>
+      </div>
+    </div>
   </section>
   <section data-view="changes versions" class="view" aria-labelledby="h-diff">
     <h2 id="h-diff" data-i18n="diff.title">What changed</h2>
     <p id="selected"></p>
+    <p id="selected-when" class="meta" hidden></p>
+    <p id="v-note" class="meta" role="status" hidden></p>
+    <p id="f-note" class="meta" role="status" hidden></p>
     <div id="file-actions" class="row" hidden>
       <button id="copy" data-i18n="restore.copy">Save a copy of this version</button>
       <button id="replace" data-i18n="restore.replace">Go back to this version (replace)</button>
       <button id="lock" data-i18n="lock.button">Lock</button>
       <button id="unlock" data-i18n="unlock.button">Unlock</button>
+      <button id="blame" data-tour="blame" data-i18n="blame.button">Who changed this?</button>
     </div>
-    <p id="files-empty" class="empty" data-i18n="files.empty">Select a version to list its files.</p>
+    <div id="f-error" class="row load-error" role="alert" hidden><span id="f-error-text"></span><button id="f-error-retry" data-i18n="load.retry">Try again</button></div>
+    <p id="files-empty" class="empty callout" data-i18n="files.empty">Select a version to list its files.</p>
     <ul id="files" class="list"></ul>
     <iframe id="diff" title="File changes preview" data-i18n-title="diff.frame" sandbox=""></iframe>
     <h3 data-i18n="history.title">History of this file</h3>
-    <p id="history-empty" class="empty" data-i18n="history.empty" hidden>No earlier versions of this file.</p>
+    <p id="history-empty" class="empty callout" data-i18n="history.empty" hidden>No earlier versions of this file.</p>
     <ul id="history" class="list"></ul>
+    <div id="blame-box" hidden>
+      <h3 data-i18n="blame.title">Who changed each part</h3>
+      <p id="blame-empty" class="empty callout" data-i18n="blame.empty" hidden>Nothing to show for this file.</p>
+      <ul id="blame-list" class="list"></ul>
+    </div>
   </section>
   <section data-view="branches" class="view" aria-labelledby="h-br">
     <h2 id="h-br" data-i18n="branches.title">Branches</h2>
-    <p id="branches-empty" class="empty" data-i18n="branches.empty" hidden>No branches yet.</p>
+    <p class="hint-text" data-i18n="branches.hint">A branch is a separate line of work.</p>
+    <p id="branches-empty" class="empty callout" data-i18n="branches.empty" hidden>No branches yet.</p>
     <ul id="branches" class="list"></ul>
+    <div class="field"><label for="bname" data-i18n="branches.name">New branch name</label>
     <div class="row">
-      <label for="bname" data-i18n="branches.name">New branch name</label>
       <input id="bname" type="text" autocomplete="off">
-      <button id="bcreate" data-i18n="branches.create">Create from current version</button>
+      <button id="bcreate" class="primary" data-i18n="branches.create">Create from current version</button>
+    </div></div>
+  </section>
+  <section id="v-merge" data-view="merge" class="view" aria-labelledby="h-merge">
+    <h2 id="h-merge" data-i18n="merge.title">Merge</h2>
+    <p class="hint-text" data-i18n="merge.hint">Brings the changes of another branch into the current one. Check the list, then start the merge.</p>
+    <p id="merge-branch"></p>
+    <div id="merge-preview-box">
+      <h3 data-i18n="merge.preview">Files that will change</h3>
+      <p id="merge-none" class="empty callout" data-i18n="merge.none" hidden>No files will change.</p>
+      <ul id="merge-files" class="list"></ul>
+    </div>
+    <div id="merge-start-row" class="row">
+      <button id="merge-start" class="primary" data-tour="merge-start" data-i18n="merge.start">Start merge</button>
+      <button id="merge-back" data-tour="merge-back" data-i18n="merge.back">Back to branches</button>
+    </div>
+    <div id="merge-conflict-box" hidden>
+      <h3 data-i18n="merge.conflicts">Conflicting files</h3>
+      <p class="hint-text" data-i18n="merge.conflicts_hint">Both branches changed these files. For each one, choose which version to keep.</p>
+      <p id="merge-left" role="status"></p>
+      <ul id="merge-conflicts" class="list"></ul>
+      <div id="merge-side" hidden>
+        <h3 id="merge-file"></h3>
+        <div class="sides">
+          <figure><figcaption data-i18n="merge.mine">Yours (current branch)</figcaption><iframe id="side-mine" title="Yours" data-i18n-title="merge.mine" sandbox=""></iframe></figure>
+          <figure><figcaption data-i18n="merge.theirs">Other branch</figcaption><iframe id="side-theirs" title="Other branch" data-i18n-title="merge.theirs" sandbox=""></iframe></figure>
+        </div>
+        <div class="row">
+          <button id="keep-mine" data-tour="merge-keep-mine" data-i18n="merge.keep_mine">Keep mine</button>
+          <button id="keep-theirs" data-tour="merge-keep-theirs" data-i18n="merge.keep_theirs">Keep theirs</button>
+          <button id="mark-resolved" data-tour="merge-mark" data-i18n="merge.mark">Edit and mark resolved</button>
+        </div>
+        <p class="meta" data-i18n="merge.mark_hint">Edit the file in its folder, remove the markers, then press this button.</p>
+      </div>
+      <div class="row">
+        <label for="merge-msg" data-i18n="merge.message">Message for the merge</label>
+        <input id="merge-msg" type="text" autocomplete="off" data-tour="merge-msg">
+        <button id="merge-finish" class="primary" data-tour="merge-finish" data-i18n="merge.finish" disabled>Finish merge</button>
+        <button id="merge-cancel" data-tour="merge-cancel" data-i18n="merge.cancel">Cancel merge</button>
+      </div>
     </div>
   </section>
 </main>
 
 <section id="v-settings" data-view="settings" class="view" aria-labelledby="h-set">
   <h2 id="h-set" data-i18n="settings.title">Settings</h2>
-  <div class="form">
-    <label for="theme" data-i18n="settings.theme">Theme</label>
-    <select id="theme">
-      <option value="system" data-i18n="theme.system">System</option>
-      <option value="light" data-i18n="theme.light">Light</option>
-      <option value="dark" data-i18n="theme.dark">Dark</option>
-      <option value="oled" data-i18n="theme.oled">Black (OLED)</option>
-    </select>
-    <label for="aname" data-i18n="settings.name">Author name</label>
-    <input id="aname" type="text" autocomplete="off">
-    <label for="aemail" data-i18n="settings.email">Author e-mail</label>
-    <input id="aemail" type="text" autocomplete="off">
-    <button id="ssave" class="primary" data-i18n="settings.save">Save settings</button>
+  <p class="hint-text" data-i18n="settings.hint">Choose how Alfred looks and stays up to date.</p>
+  <div class="card" id="look-card">
+    <h3 data-i18n="settings.look">Appearance</h3>
+    <div class="field">
+      <label for="theme" data-i18n="settings.theme">Theme</label>
+      <select id="theme">
+        <option value="system" data-i18n="theme.system">System</option>
+        <option value="light" data-i18n="theme.light">Light</option>
+        <option value="dark" data-i18n="theme.dark">Dark</option>
+        <option value="oled" data-i18n="theme.oled">Black (OLED)</option>
+      </select>
+    </div>
   </div>
-  <h3 data-i18n="update.title">Updates</h3>
-  <div class="form">
-    <label for="autoupd" data-i18n="update.auto">Check for updates automatically</label>
-    <input id="autoupd" type="checkbox" role="switch">
-    <button id="ucheck" data-i18n="update.check">Check now</button>
-    <p id="upd-status" role="status"></p>
-    <p id="upd-notes" class="empty"></p>
-    <button id="uinstall" class="primary" hidden data-i18n="update.install">Download and install</button>
-    <progress id="upd-progress" max="100" hidden></progress>
+  <div class="card">
+    <h3 data-i18n="settings.you">Your details</h3>
+    <p class="hint-text" data-i18n="settings.you_hint">Your name and e-mail are stored with each version you save.</p>
+    <div class="form">
+      <div class="field"><label for="aname" data-i18n="settings.name">Author name</label>
+      <input id="aname" type="text" autocomplete="off"></div>
+      <div class="field"><label for="aemail" data-i18n="settings.email">Author e-mail</label>
+      <input id="aemail" type="text" autocomplete="off"></div>
+      <div class="row"><button id="ssave" class="primary" data-i18n="settings.save">Save settings</button></div>
+    </div>
   </div>
-  <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Send feedback</a></p>
+  <div class="card" id="update-card">
+    <h3 data-i18n="update.title">Updates</h3>
+    <p class="hint-text" data-i18n="update.hint">Alfred can look for a new release and install it for you.</p>
+    <div class="form">
+      <fieldset class="choices" id="updmode">
+        <legend data-i18n="update.mode">When a new version is out</legend>
+        <label><input type="radio" name="updmode" value="off"> <span data-i18n="update.mode.off">Never check</span></label>
+        <p class="hint-text" data-i18n="update.mode.off.hint">Alfred does not look for updates by itself. Check now still works.</p>
+        <label><input type="radio" name="updmode" value="notify"> <span data-i18n="update.mode.notify">Tell me</span></label>
+        <p class="hint-text" data-i18n="update.mode.notify.hint">Alfred tells you that a new version is out. You decide what happens next. This is the usual choice.</p>
+        <label><input type="radio" name="updmode" value="download"> <span data-i18n="update.mode.download">Download, then tell me</span></label>
+        <p class="hint-text" data-i18n="update.mode.download.hint">Alfred downloads the new version and keeps it. You start the installation.</p>
+        <label><input type="radio" name="updmode" value="install"> <span data-i18n="update.mode.install">Download and install</span></label>
+        <p class="hint-text" data-i18n="update.mode.install.hint">Alfred downloads the new version and installs it when you close Alfred, never while you are working. It tells you at the next start.</p>
+      </fieldset>
+      <div class="row"><button id="ucheck" data-i18n="update.check">Check now</button></div>
+      <p id="upd-status" role="status"></p>
+      <p id="upd-notes" class="hint-text"></p>
+      <a id="upd-dl" href="https://github.com/M-Kalanithi-14/butler/releases" target="_blank" rel="noopener" hidden data-i18n="update.downloads">Downloads</a>
+      <div class="row"><button id="uinstall" class="primary" hidden data-i18n="update.install">Download and install</button></div>
+      <progress id="upd-progress" max="100" hidden></progress>
+    </div>
+  </div>
+  <div class="card" id="shell-card">
+    <h3 data-i18n="settings.shell.title">File Explorer menu</h3>
+    <p class="hint-text" data-i18n="settings.shell.hint">Adds Butler to the right-click menu in File Explorer for this user only.</p>
+    <div class="form">
+      <p id="shell-status" role="status"></p>
+      <div class="row"><button id="shell-toggle"></button></div>
+    </div>
+  </div>
+  <div class="card" id="autosave-card">
+    <h3 data-i18n="autosave.title">Autosave</h3>
+    <p class="hint-text" data-i18n="autosave.hint">While this is on, Alfred makes a safety copy of your folder each time you stop working for a moment.</p>
+    <div class="form">
+      <p id="as-norepo" class="hint-text" data-i18n="autosave.needrepo" hidden>Open a folder to turn autosave on for it.</p>
+      <p id="as-clinical" class="hint-text" data-i18n="autosave.clinical_off" hidden>Autosave is off in the clinical profile.</p>
+      <p id="as-clinical-disk" class="hint-text" data-i18n="autosave.clinical_disk" hidden>Deleted autosaves stay on the disk.</p>
+      <div class="switch-row"><label for="as-on" data-i18n="autosave.switch">Autosave while I work</label>
+      <input id="as-on" type="checkbox" role="switch" data-tour="autosave-on" disabled></div>
+      <p id="as-status" class="meta" role="status" aria-live="polite"></p>
+      <p id="as-keep" class="hint-text"></p>
+    </div>
+  </div>
+  <div class="card" id="retention-card">
+    <h3 data-i18n="retention.title">Old automatic saves</h3>
+    <p class="hint-text" data-i18n="retention.hint">Automatic saves older than this are removed. Named, reviewed, signed and shared versions are always kept.</p>
+    <div class="form">
+      <p id="ret-norepo" class="hint-text" data-i18n="retention.needrepo" hidden>Open a folder to change how long autosaves are kept.</p>
+      <p id="ret-clinical" class="hint-text" data-i18n="retention.clinical" hidden>Retention is off under the clinical profile, so automatic saves are never removed.</p>
+      <div class="switch-row"><label for="ret-on" data-i18n="retention.on">Remove old automatic saves</label>
+      <input id="ret-on" type="checkbox" role="switch" data-tour="retention-on"></div>
+      <div class="field"><label for="ret-days" data-i18n="retention.days">Keep automatic saves for</label>
+      <select id="ret-days" data-tour="retention-days">
+        <option value="15">15</option>
+        <option value="30" selected>30</option>
+        <option value="60">60</option>
+        <option value="90">90</option>
+        <option value="custom" data-i18n="retention.custom">Custom...</option>
+      </select></div>
+      <div id="ret-custom-box" class="field" hidden>
+        <label for="ret-custom" data-i18n="retention.custom_days">Number of days (1 to 3650)</label>
+        <input id="ret-custom" type="number" min="1" max="3650" step="1" inputmode="numeric" autocomplete="off" data-tour="retention-custom" aria-describedby="ret-error">
+        <p id="ret-error" class="error" role="alert" data-i18n="retention.invalid" hidden>Enter a whole number of days from 1 to 3650.</p>
+      </div>
+      <div class="row">
+        <button id="ret-save" data-tour="retention-save" data-i18n="retention.save">Save retention settings</button>
+        <button id="ret-preview" data-tour="retention-preview" data-i18n="retention.preview">Preview what would be removed</button>
+      </div>
+      <p id="ret-status" role="status"></p>
+      <p id="ret-none" class="empty callout" data-i18n="retention.none" hidden>Nothing would be removed.</p>
+      <ul id="ret-list" class="list"></ul>
+    </div>
+  </div>
+  <div class="card" id="help-card">
+    <h3 data-i18n="help.title">Help</h3>
+    <p class="hint-text" data-i18n="tour.again_hint">Walk through the main buttons again.</p>
+    <div class="row"><button id="tour-again-settings" data-i18n="tour.again">Show the tour again</button></div>
+    <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Ask a question or share feedback</a><br><span class="meta" data-i18n="feedback.note">Opens a Google Form. Questions get a reply by e-mail.</span></p>
+  </div>
 </section>
 
 <section id="v-about" data-view="about" class="view" aria-labelledby="h-about">
   <h2 id="h-about" data-i18n="about.title">About</h2>
-  <p class="row"><img src="icon.png" width="48" height="48" alt=""><span data-i18n="about.text">Alfred is the desktop app of Butler.</span></p>
+  <p class="row about-head"><img src="icon.png" width="48" height="48" alt=""><span data-i18n="about.text">Alfred is the desktop app of Butler.</span></p>
   <dl>
     <dt data-i18n="about.alfred">Alfred version</dt><dd id="v-alfred"></dd>
     <dt data-i18n="about.butler">Butler version</dt><dd id="v-butler"></dd>
     <dt data-i18n="about.licence">Licence</dt><dd>MIT OR Apache-2.0</dd>
     <dt data-i18n="about.link">Project page</dt><dd><a href="https://github.com/M-Kalanithi-14/butler" target="_blank" rel="noopener">github.com/M-Kalanithi-14/butler</a></dd>
   </dl>
-  <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Send feedback</a></p>
+  <div class="row"><button id="tour-again-about" data-i18n="tour.again">Show the tour again</button></div>
+  <p><a class="feedback" hidden target="_blank" rel="noopener" data-i18n="feedback.link">Ask a question or share feedback</a><br><span class="meta" data-i18n="feedback.note">Opens a Google Form. Questions get a reply by e-mail.</span></p>
 </section>
 <footer id="statusbar" hidden>
   <span><span data-i18n="bar.repo">Repository</span>: <span id="bar-repo"></span></span>
@@ -158,10 +422,19 @@
     <input id="msg" type="text" required>
     <label for="reason" data-i18n="commit.reason">Reason for change (optional)</label>
     <input id="reason" type="text">
+    <p id="phi-warn" class="warn-box" role="status" hidden></p>
     <div class="row">
       <button value="ok" class="primary" data-i18n="commit.save">Save</button>
       <button value="cancel" formnovalidate data-i18n="commit.cancel">Cancel</button>
     </div>
+  </form>
+</dialog>
+<dialog id="lang-dlg" aria-labelledby="lang-dlg-title">
+  <form method="dialog">
+    <section class="lw-own"><h2 id="lang-dlg-title" data-lw="lang.dlg.title"></h2><p data-lw="lang.warn.text"></p></section>
+    <section class="lw-en" lang="en"><h2 data-lw="lang.dlg.title"></h2><p data-lw="lang.warn.text"></p></section>
+    <p><a class="feedback lw-report" hidden target="_blank" rel="noopener"><span class="lw-own" data-lw="lang.warn.report"></span> <span class="lw-en" lang="en" data-lw="lang.warn.report"></span></a></p>
+    <div class="row"><button id="lang-dlg-close" class="primary"><span class="lw-own" data-lw="lang.dlg.close"></span> <span class="lw-en" lang="en" data-lw="lang.dlg.close"></span></button></div>
   </form>
 </dialog>
 </body>

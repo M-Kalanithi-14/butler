@@ -337,7 +337,8 @@ impl Repo {
             if obj.exists() {
                 let _ = fs::remove_file(&tmp);
             } else {
-                fs::rename(&tmp, &obj).map_err(|e| Error::io(&obj, e))?;
+                butler_store::retry_busy(|| fs::rename(&tmp, &obj))
+                    .map_err(|e| Error::io(&obj, e))?;
             }
             let ptr = format!(
                 "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",

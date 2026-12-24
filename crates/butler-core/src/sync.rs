@@ -6,6 +6,21 @@ use butler_store::pack::PackWriter;
 /// Unreachable loose objects younger than this are kept (SPEC §13.2).
 const GC_KEEP_SECS: u64 = 14 * 24 * 3600;
 
+/// Age in seconds below which unreachable objects are kept. Tests of test-hooks builds set
+/// `BUTLER_GC_KEEP_SECS=0` to collect at once; release builds ignore the variable.
+fn gc_keep_secs() -> u64 {
+    #[cfg(feature = "test-hooks")]
+    {
+        if let Some(s) = std::env::var("BUTLER_GC_KEEP_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            return s;
+        }
+    }
+    GC_KEEP_SECS
+}
+
 #[derive(Debug, Serialize)]
 pub struct PushResult {
     pub remote: String,
@@ -33,6 +48,8 @@ pub struct GcResult {
     pub unreachable_removed: usize,
     pub unreachable_kept_young: usize,
     pub pack: Option<String>,
+    /// Autosaves that retention removed, or with `dry_run` would remove (SPEC-004 FR-10).
+    pub retention: Retention,
 }
 
 fn valid_remote_name(n: &str) -> bool {
@@ -231,9 +248,10 @@ impl Repo {
     /// Write a commit's files into an empty branch (first pull, clone). Refuses to overwrite other files.
     fn checkout_commit(&self, c: &ObjectId) -> Result<()> {
         let files = self.files_of(c)?;
+        self.check_root_case(files.keys())?;
         for (k, l) in &files {
             let dest = self.root.join(k);
-            if let (true, EntryKind::File) = (dest.is_file(), l.kind) {
+            if links::here(&dest, k).is_some_and(|m| !m.is_dir()) {
                 let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
                 if Self::content_hash_of_file(&dest) != Some(m.content_hash) {
                     return Err(Error::User(format!(
@@ -242,17 +260,21 @@ impl Repo {
                 }
             }
         }
+        // every path is looked at before the first is written
+        for k in files.keys() {
+            links::refuse_reserved(&self.root.join(k), k)?;
+            links::refuse_link_above(&self.root.join(k), k)?;
+        }
         for (k, l) in &files {
-            if l.kind == EntryKind::File {
-                let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
-                self.write_leaf(&self.root.join(k), k, l, &m)?;
-            }
+            let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
+            self.write_leaf(&self.root.join(k), k, l, &m)?;
         }
         Ok(())
     }
 
     /// Fetch packs and refs, then bring other devices' tips for the current branch into it (SPEC §10.3).
     pub fn pull(&self, remote: Option<&str>) -> Result<PullResult> {
+        self.refuse_stopped()?;
         let (name, path) = self.pick_remote(remote)?;
         let rem = FolderRemote::open(&path)?;
         let branch = self.current_branch()?;
@@ -336,6 +358,7 @@ impl Repo {
             }
         }
         self.enforce_readonly();
+        warnings.extend(self.take_skipped());
         if steps.is_empty() {
             steps.push("already up to date".into());
         }
@@ -376,7 +399,9 @@ impl Repo {
         if !dry_run {
             self.forbid_in_clinical("gc")?;
         }
-        let _lock = self.store.lock()?;
+        let lock = self.lock_clean()?;
+        // retention first, so the objects it leaves behind are unreachable when collected below
+        let retention = self.run_retention_full(&lock, !dry_run)?;
         let mut roots = vec![];
         for p in [
             "refs/branches",
@@ -385,6 +410,7 @@ impl Repo {
             "refs/remotes",
             "refs/autosave",
             "refs/reviews",
+            "refs/stash",
         ] {
             roots.extend(self.all_ref_values(p)?);
         }
@@ -402,7 +428,7 @@ impl Repo {
             } else if self
                 .store
                 .loose_age_secs(&id)
-                .is_some_and(|a| a >= GC_KEEP_SECS)
+                .is_some_and(|a| a >= gc_keep_secs())
             {
                 dead.push(id);
             } else {
@@ -416,6 +442,7 @@ impl Repo {
             unreachable_removed: dead.len(),
             unreachable_kept_young: young,
             pack: None,
+            retention,
         };
         if dry_run {
             return Ok(res);

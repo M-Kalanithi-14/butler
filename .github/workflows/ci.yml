@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
     strategy:
@@ -21,3 +23,62 @@ jobs:
       - run: cargo test -p butler-cli --features test-hooks
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo deny check
+      - run: cargo deny --manifest-path crates/butler-gui/src-tauri/Cargo.toml check licenses
+  # Installs, updates and uninstalls the real Butler setup on a throw-away runner (SPEC-004 AC-21). Runs only when the
+  # installer, the PATH code or the update code changed. NSIS is a fixed version (3.13), the zip of Tauri's binary-releases, and it must
+  # have the SHA-256 below, so a changed download stops the job. (The same zip is what Tauri downloads for Alfred.)
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did the installer change?
+        id: changed
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null || git diff --name-only "$base" HEAD | grep -E '^(crates/butler-cli/(windows/|tests/(installer|installer-pages|std-user|win32-ui)\.ps1|src/winenv\.rs|src/update\.rs|src/main\.rs|Cargo\.toml)|Cargo\.(toml|lock)|scripts/release\.ps1|\.github/workflows/ci\.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.changed.outputs.run == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.run == 'true'
+      - name: Install NSIS 3.13 (fixed version and checksum)
+        if: steps.changed.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' -OutFile $zip
+          $want = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+          $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne $want) { throw "nsis-3.13.zip has SHA-256 $got, expected $want" }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'nsis')
+          "NSIS_MAKENSIS=$(Join-Path $env:RUNNER_TEMP 'nsis\nsis-3.13\makensis.exe')" >> $env:GITHUB_ENV
+      - name: Build butler.exe (plain, then with test hooks)
+        if: steps.changed.outputs.run == 'true'
+        shell: pwsh
+        run: |
+          cargo build --release -p butler-cli
+          Copy-Item target/release/butler.exe target/butler-plain.exe
+          cargo build --release -p butler-cli --features test-hooks
+          Copy-Item target/release/butler.exe target/butler-hooks.exe
+      - name: Install, update and uninstall the real setup
+        if: steps.changed.outputs.run == 'true'
+        shell: pwsh
+        run: ./crates/butler-cli/tests/installer.ps1 -Exe target/butler-plain.exe -HooksExe target/butler-hooks.exe -Makensis $env:NSIS_MAKENSIS
+      - name: Screenshots of every setup page
+        if: ${{ !cancelled() && steps.changed.outputs.run == 'true' }}
+        shell: powershell
+        run: |
+          ./crates/butler-cli/windows/build-installer.ps1 -Version 9.9.9 -Exe target/butler-plain.exe -Out "$env:RUNNER_TEMP\pages\Butler_9.9.9_x64-setup.exe" -Makensis $env:NSIS_MAKENSIS
+          ./crates/butler-cli/tests/installer-pages.ps1 -Setup "$env:RUNNER_TEMP\pages\Butler_9.9.9_x64-setup.exe" -OutDir "$env:RUNNER_TEMP\pages\png"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.changed.outputs.run == 'true'
+        with:
+          name: installer-pages
+          path: ${{ runner.temp }}/pages/png/*.png
+          if-no-files-found: warn

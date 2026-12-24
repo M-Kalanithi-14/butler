@@ -323,7 +323,7 @@ impl Repo {
         let text =
             serde_json::to_string_pretty(&meta).map_err(|e| Error::Internal(e.to_string()))?;
         let f = to.join("ro-crate-metadata.json");
-        fs::write(&f, text).map_err(|e| Error::io(&f, e))?;
+        butler_store::retry_busy(|| fs::write(&f, &text)).map_err(|e| Error::io(&f, e))?;
         Ok(files.len())
     }
 }
