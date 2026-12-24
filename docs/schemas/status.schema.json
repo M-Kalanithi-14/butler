@@ -21,6 +21,7 @@
     },
     "ignored": { "type": "array", "items": { "type": "string" } },
     "conflicted": { "type": "array", "items": { "type": "string" } },
+    "other_vcs": { "type": "integer", "minimum": 0 },
     "warnings": { "type": "array", "items": { "type": "string" } }
   }
 }

@@ -2,6 +2,20 @@
   "name": "alfred-window-test",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node window.mjs", "test:update": "node update-check.mjs" },
-  "dependencies": { "playwright-core": "^1.50.0" }
+  "scripts": {
+    "test": "node window.mjs",
+    "test:update": "node update-check.mjs",
+    "test:tour": "node tour.mjs",
+    "test:language": "node language.mjs",
+    "test:shell": "node shell-card.mjs",
+    "test:questions": "node questions.mjs",
+    "test:updates": "node updates.mjs",
+    "test:writes": "node writes.mjs",
+    "test:autosave": "node autosave.mjs",
+    "test:idle": "node autosave-idle.mjs",
+    "guide:pictures": "node guide-pictures.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
 }

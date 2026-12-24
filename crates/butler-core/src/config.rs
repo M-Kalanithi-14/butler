@@ -21,12 +21,138 @@ const KNOWN: &[&str] = &[
     "export.lfs_threshold",
     "gui.theme",
     "gui.language",
+    "gui.tour",
     "update.auto_check",
+    "update.mode",
+    "retention.enabled",
+    "retention.autosave_days",
 ];
 
 /// Values the desktop app accepts for its saved settings; language codes follow butler-gui i18n.
 const GUI_THEMES: &[&str] = &["system", "light", "dark", "oled"];
-const GUI_LANGUAGES: &[&str] = &["en", "hi", "ta"];
+pub const GUI_LANGUAGES: &[&str] = &["en", "ta", "hi"];
+
+/// State of the desktop app's guided tour: `done`, `later`, or `step:<key>` with a lowercase key.
+fn valid_tour(v: &str) -> bool {
+    matches!(v, "done" | "later")
+        || v.strip_prefix("step:")
+            .is_some_and(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
+/// What Butler and Alfred do about a newer release (`update.mode`, SPEC-005 history-tools FR-27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateMode {
+    /// Never check.
+    Off,
+    /// Tell the user only (the default).
+    Notify,
+    /// Download and keep the file; the user starts the installation.
+    Download,
+    /// Download and install, then tell the user.
+    Install,
+}
+
+impl UpdateMode {
+    pub fn parse(v: &str) -> Option<UpdateMode> {
+        Some(match v {
+            "off" => UpdateMode::Off,
+            "notify" => UpdateMode::Notify,
+            "download" => UpdateMode::Download,
+            "install" => UpdateMode::Install,
+            _ => return None,
+        })
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UpdateMode::Off => "off",
+            UpdateMode::Notify => "notify",
+            UpdateMode::Download => "download",
+            UpdateMode::Install => "install",
+        }
+    }
+}
+
+/// The update mode. It is read from the user config only: a folder's own config can never switch on a download or
+/// an installation. Unset means `notify`; the old `update.auto_check = false` (`auto_check`, as the caller read
+/// it, folder first) means `off` when no mode is set.
+pub fn update_mode(auto_check: Option<&str>) -> UpdateMode {
+    user_config_get("update.mode")
+        .ok()
+        .flatten()
+        .and_then(|v| UpdateMode::parse(&v))
+        .unwrap_or(if auto_check == Some("false") {
+            UpdateMode::Off
+        } else {
+            UpdateMode::Notify
+        })
+}
+
+/// Scoop and winget keep their own record of what is installed, so a program they placed is updated by them:
+/// (name, command to run), found by the folder `exe` is in. `product` is "butler" or "alfred".
+pub fn update_managed_by(exe: &Path, product: &str) -> Option<(&'static str, String)> {
+    let p = exe.to_string_lossy().replace('\\', "/").to_lowercase();
+    let cap = if product == "alfred" {
+        "Alfred"
+    } else {
+        "Butler"
+    };
+    if p.contains("/scoop/apps/") || p.contains("/scoop/shims/") {
+        Some(("Scoop", format!("scoop update {product}")))
+    } else if [
+        "/microsoft/winget/packages/",
+        "/microsoft/winget/links/",
+        "/program files/winget/packages/",
+        "/program files/winget/links/",
+    ]
+    .iter()
+    .any(|d| p.contains(d))
+    {
+        Some(("winget", format!("winget upgrade MK.{cap}")))
+    } else {
+        None
+    }
+}
+
+/// Where `update_dir` keeps the update of `product`; nothing is made.
+pub fn update_dir_path(product: &str) -> Option<PathBuf> {
+    user_config_path().and_then(|p| p.parent().map(|d| d.join("updates").join(product)))
+}
+
+/// The folder of `update_dir` when it already exists as a real folder (no link, no file at it or above it); nothing
+/// is made. `None` otherwise: there is no kept update, or the place is not trusted.
+pub fn update_dir_existing(product: &str) -> Option<PathBuf> {
+    let dir = update_dir_path(product)?;
+    let real =
+        |d: &Path| fs::symlink_metadata(d).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    (real(dir.parent()?) && real(&dir)).then_some(dir)
+}
+
+/// The folder where a downloaded update of `product` ("butler" or "alfred") is kept, made if needed. It lies in
+/// the user's own config folder, which only the user can write (a link or a file in its place is refused), and on
+/// Unix it is made private (0700). `None` when there is no such folder.
+pub fn update_dir(product: &str) -> Result<PathBuf> {
+    let dir = update_dir_path(product)
+        .ok_or_else(|| Error::User("no place for a downloaded update: no user folder".into()))?;
+    let base = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    for d in [&base, &dir] {
+        match fs::symlink_metadata(d) {
+            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                return Err(Error::User(format!(
+                    "{} is a link or a file, not a folder; update downloads are not kept there",
+                    d.display()
+                )))
+            }
+            Ok(_) => {}
+            Err(_) => {
+                fs::create_dir_all(d).map_err(|e| Error::User(format!("{}: {e}", d.display())))?
+            }
+        }
+        #[cfg(unix)]
+        fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .map_err(|e| Error::io(d, e))?;
+    }
+    Ok(dir)
+}
 
 /// User-level config file. `BUTLER_USER_CONFIG` overrides the location.
 pub fn user_config_path() -> Option<PathBuf> {
@@ -198,7 +324,10 @@ impl Repo {
 
     /// Set a key in the repository config, or the user config with `global`. Returns warnings.
     pub fn config_set(&self, key: &str, value: &str, global: bool) -> Result<Vec<String>> {
-        let w = self.config_set_inner(key, value, global)?;
+        let mut w = self.config_set_inner(key, value, global)?;
+        if key == "profile.name" && value == "clinical" && !global {
+            w.extend(self.autosaves_left_note()?);
+        }
         self.audit(
             "config",
             json!({"set": key, "value": value, "global": global}),
@@ -244,7 +373,10 @@ fn set_in_file(path: &Path, key: &str, value: &str) -> Result<Vec<String>> {
     let ok = match key {
         "gui.theme" => GUI_THEMES.contains(&value),
         "gui.language" => GUI_LANGUAGES.contains(&value),
-        "update.auto_check" => matches!(value, "true" | "false"),
+        "gui.tour" => valid_tour(value),
+        "update.auto_check" | "retention.enabled" => matches!(value, "true" | "false"),
+        "update.mode" => UpdateMode::parse(value).is_some(),
+        "retention.autosave_days" => value.parse::<i64>().is_ok_and(|n| (1..=3650).contains(&n)),
         _ => true,
     };
     if !ok {
@@ -277,4 +409,21 @@ fn set_in_file(path: &Path, key: &str, value: &str) -> Result<Vec<String>> {
     atomic_write(&dir.join(".tmp-butler"), path, text.as_bytes())?;
     let _ = fs::remove_dir(dir.join(".tmp-butler"));
     Ok(warns)
+}
+
+#[cfg(test)]
+mod tour_tests {
+    use super::*;
+
+    #[test]
+    fn gui_tour_is_known_and_validated() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("user.toml");
+        for ok in ["done", "later", "step:changes"] {
+            assert!(set_in_file(&f, "gui.tour", ok).unwrap().is_empty(), "{ok}");
+        }
+        for bad in ["", "step:", "step:Changes", "step:a b", "maybe", "step:x1"] {
+            assert!(set_in_file(&f, "gui.tour", bad).is_err(), "{bad}");
+        }
+    }
 }

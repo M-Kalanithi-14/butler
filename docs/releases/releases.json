@@ -1,7 +1,25 @@
 {
   "winget": false,
-  "archived": ["v1.0.0", "alfred-v1.1.0", "alfred-v1.2.0", "alfred-v1.2.1"],
+  "archived": [
+    "v1.0.0",
+    "alfred-v1.1.0",
+    "alfred-v1.2.0",
+    "alfred-v1.2.1"
+  ],
   "releases": [
+    {
+      "slug": "butler-1.2.0-alfred-1.3.0",
+      "butler": "1.2.0",
+      "alfred": "1.3.0",
+      "date": "2026-12-24",
+      "tags": {
+        "butler": "v1.2.0",
+        "alfred": "alfred-v1.3.0"
+      },
+      "changes": "Search and blame, undo commands, safer autosaves, a merge screen, a branch graph, a Windows installer for Butler, and repairs of faults that could lose data or run foreign programs.",
+      "latest": true,
+      "butler_setup": true
+    },
     {
       "slug": "butler-1.1.0-alfred-1.2.2",
       "butler": "1.1.0",
@@ -11,8 +29,7 @@
         "butler": "v1.1.0",
         "alfred": "alfred-v1.2.2"
       },
-      "changes": "Alfred only: an important repair. Alfred now waits for your answer before it replaces a file or carries unsaved changes to another branch. Older versions did not wait, so unsaved changes in a file could be lost. Butler stays at 1.1.0.",
-      "latest": true
+      "changes": "Alfred only: an important repair. Alfred now waits for your answer before it replaces a file or carries unsaved changes to another branch. Older versions did not wait, so unsaved changes in a file could be lost. Butler stays at 1.1.0."
     },
     {
       "slug": "butler-1.1.0-alfred-1.2.1",

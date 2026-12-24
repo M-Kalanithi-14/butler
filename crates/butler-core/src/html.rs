@@ -19,15 +19,20 @@ fn words(c: &butler_adapters::Change) -> String {
         .collect()
 }
 
-const CSS: &str = "body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:#1b1f23;background:#fff}\
-h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:2rem;border-bottom:1px solid #d0d7de;padding-bottom:.3rem}\
-.meta{color:#57606a;font-size:.9rem}table{border-collapse:collapse;width:100%;margin:.5rem 0}\
-th,td{border:1px solid #d0d7de;padding:.35rem .6rem;vertical-align:top;text-align:left}th{background:#f6f8fa}\
-td.pre{white-space:pre-wrap;word-break:break-word}del{background:#ffd7d5;text-decoration:line-through}ins{background:#ccffd8;text-decoration:none}\
-.add{border-left:4px solid #1a7f37}.remove{border-left:4px solid #cf222e}.modify{border-left:4px solid #9a6700}.move{border-left:4px solid #0969da}\
-.pics{display:flex;gap:1rem;flex-wrap:wrap}.pics figure{margin:0}.pics img{max-width:34rem;max-height:24rem;border:1px solid #d0d7de}\
-.note{color:#57606a;font-style:italic}@media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}th{background:#161b22}th,td,h2{border-color:#30363d}\
-del{background:#5c1d1b}ins{background:#13441f}.meta,.note{color:#9198a1}}";
+// Colours are variables: light by default, dark when the system asks for it, and `<html data-theme="light|dark|oled">`
+// (set by Alfred from its own theme) wins over the system. Text on the added and removed colours is at least 4.5:1.
+const CSS: &str = ":root{--bg:#fff;--fg:#1b1f23;--muted:#57606a;--line:#d0d7de;--head:#f6f8fa;--del:#ffd7d5;--ins:#ccffd8;--add:#1a7f37;--rem:#cf222e;--mod:#9a6700;--mov:#0969da}\
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--line:#30363d;--head:#161b22;--del:#5c1d1b;--ins:#13441f;--add:#3fb950;--rem:#f85149;--mod:#d29922;--mov:#58a6ff}}\
+:root[data-theme=dark]{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--line:#30363d;--head:#161b22;--del:#5c1d1b;--ins:#13441f;--add:#3fb950;--rem:#f85149;--mod:#d29922;--mov:#58a6ff}\
+:root[data-theme=oled]{--bg:#000;--fg:#f2f2f2;--muted:#a6a6a6;--line:#333;--head:#0c0c0c;--del:#5c1d1b;--ins:#13441f;--add:#3fb950;--rem:#f85149;--mod:#d29922;--mov:#58a6ff}\
+body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:72rem;padding:0 1rem;color:var(--fg);background:var(--bg)}\
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:2rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}\
+.meta{color:var(--muted);font-size:.9rem}table{border-collapse:collapse;width:100%;margin:.5rem 0}\
+th,td{border:1px solid var(--line);padding:.35rem .6rem;vertical-align:top;text-align:left}th{background:var(--head)}\
+td.pre{white-space:pre-wrap;overflow-wrap:break-word}del{background:var(--del);color:var(--fg);text-decoration:line-through}ins{background:var(--ins);color:var(--fg);text-decoration:none}\
+.add{border-left:4px solid var(--add)}.remove{border-left:4px solid var(--rem)}.modify{border-left:4px solid var(--mod)}.move{border-left:4px solid var(--mov)}\
+.pics{display:flex;gap:1rem;flex-wrap:wrap}.pics figure{margin:0}.pics img{max-width:34rem;max-height:24rem;border:1px solid var(--line)}\
+.note{color:var(--muted);font-style:italic}";
 
 fn table(c: &butler_adapters::ChangeSet) -> String {
     let mut o = String::from("<table><thead><tr><th>Where</th><th>Kind</th><th>Before</th><th>After</th><th>Words</th></tr></thead><tbody>");
@@ -123,5 +128,8 @@ mod tests {
                 && h.contains("y &amp; z")
         );
         assert!(!h.contains("http://") && !h.contains("https://") && !h.contains("<script"));
+        // the page follows the system theme, and `data-theme` on <html> (set by Alfred) overrides it
+        assert!(h.contains("prefers-color-scheme:dark") && h.contains(":root[data-theme=oled]"));
+        assert!(h.contains(":root:not([data-theme])"));
     }
 }

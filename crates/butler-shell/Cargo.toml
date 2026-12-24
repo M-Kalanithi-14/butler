@@ -1,0 +1,17 @@
+[package]
+name = "butler-shell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+butler-types = { version = "1.2.0", path = "../butler-types" }
+
+# Per-user registry keys only (HKCU), so no administrator rights are needed (SPEC-004 NFR-3).
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[features]
+# Test builds may move the menu to a test-only registry root (BUTLER_SHELL_TEST_ROOT).
+test-hooks = []

@@ -1,5 +1,6 @@
 //! Branches, switch, tags, milestones and the log graph (SPEC §13, M6).
 use super::*;
+use crate::merge::Act;
 use std::collections::HashMap;
 
 #[derive(Debug, Serialize)]
@@ -116,7 +117,7 @@ impl Repo {
 
     fn create_branch_inner(&self, name: &str, rev: Option<&str>) -> Result<ObjectId> {
         check_ref_name(name)?;
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let at = self.resolve(rev.unwrap_or("HEAD"))?;
         let r = format!("refs/branches/{name}");
         if self.store.read_ref(&r)?.is_some() {
@@ -138,7 +139,7 @@ impl Repo {
     }
 
     fn delete_branch_inner(&self, name: &str, force: bool) -> Result<()> {
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let r = format!("refs/branches/{name}");
         let tip = self
             .store
@@ -163,7 +164,7 @@ impl Repo {
 
     pub fn rename_branch(&self, old: &str, new: &str) -> Result<()> {
         check_ref_name(new)?;
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let (ro, rn) = (
             format!("refs/branches/{old}"),
             format!("refs/branches/{new}"),
@@ -183,17 +184,36 @@ impl Repo {
         if self.current_branch()? == old {
             self.set_head(new)?;
         }
-        self.store.delete_ref(&ro, tip, who, "branch rename")
+        self.store.delete_ref(&ro, tip, who, "branch rename")?;
+        // the autosaves follow the branch: the live chain moves, and kept chains are renamed in their list
+        let live = format!("refs/autosave/{old}");
+        if let Some(id) = self.store.read_ref(&live)? {
+            let to = format!("refs/autosave/{new}");
+            if self
+                .store
+                .update_ref(&to, None, id, who, "branch rename")
+                .is_ok()
+            {
+                self.store.delete_ref(&live, id, who, "branch rename")?;
+            }
+        }
+        for h in self.autosave_heads()? {
+            if h.kept && h.branch == old {
+                self.set_kept_branch(&h.tip, new);
+            }
+        }
+        Ok(())
     }
 
     /// Change branch (SPEC §13). Refuses with uncommitted changes unless `carry`, and then only when the
     /// changes do not touch a file that differs between the two branches.
     pub fn switch(&self, name: &str, create: bool, carry: bool) -> Result<Vec<String>> {
+        self.refuse_stopped()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User("a merge is in progress; finish it with `butler commit`, or run `butler merge --abort`".into()));
         }
         let status = self.status(false)?;
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let cur = self.head_commit()?;
         let r = format!("refs/branches/{name}");
         if create {
@@ -230,7 +250,7 @@ impl Repo {
             self.files_of(&target)?,
         );
         let same = |a: Option<&Leaf>, b: Option<&Leaf>| {
-            a.map(|l| (l.id, l.exec)) == b.map(|l| (l.id, l.exec))
+            a.map(|l| (l.id, l.kind, l.exec)) == b.map(|l| (l.id, l.kind, l.exec))
         };
         let diff: Vec<String> = fc
             .keys()
@@ -262,49 +282,89 @@ impl Repo {
             )));
         }
         // untracked files in the way
-        for d in diff.iter().filter(|d| !fc.contains_key(*d)) {
+        // (a file this switch itself removes under another case is not "in the way")
+        let mut going: HashSet<String> = diff
+            .iter()
+            .filter(|d| !ft.contains_key(*d))
+            .map(|d| d.to_lowercase())
+            .collect();
+        let tmp = self.store.root.join("tmp");
+        let _ = fs::create_dir_all(&tmp);
+        if !going.is_empty() && !crate::merge::folds_case(&tmp) {
+            going.clear(); // a case-sensitive disk: a file of another case is a different file
+        }
+        for d in diff
+            .iter()
+            .filter(|d| !fc.contains_key(*d) && !going.contains(&d.to_lowercase()))
+        {
             let dest = self.root.join(d);
-            if let (true, Some(l)) = (dest.is_file(), ft.get(d)) {
+            if let (true, Some(l)) = (
+                links::here(&dest, d).is_some_and(|m| !m.is_dir()),
+                ft.get(d),
+            ) {
                 let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
                 if Self::content_hash_of_file(&dest) != Some(m.content_hash) {
                     return Err(Error::User(format!("{d}: a file that is not tracked is in the way; move or commit it, then switch")));
                 }
             }
         }
-        let mut warns = vec![];
+        self.check_root_case(ft.keys())?;
+        let mut acts = vec![];
         for d in &diff {
-            let dest = self.root.join(d);
-            match ft.get(d) {
-                Some(l) if l.kind == EntryKind::File => {
-                    let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
-                    self.write_leaf(&dest, d, l, &m)?;
-                }
-                Some(_) => warns.push(format!("{d}: symbolic link not restored")),
-                None => self.remove_work_file(d),
-            }
+            acts.push(match ft.get(d) {
+                Some(l) => Act::Leaf(d.clone(), *l),
+                None => Act::Remove(d.clone()),
+            });
         }
-        self.set_head(name)?;
         let mut idx = Index::load(&self.store);
         diff.iter().for_each(|d| {
             idx.entries.remove(d);
         });
-        idx.save(&self.store);
+        self.transact("switch", name, &format!("The switch to '{name}'"), |tx| {
+            tx.apply(&acts)?;
+            self.set_head(name)?;
+            idx.save(&self.store);
+            Ok(())
+        })?;
         self.enforce_readonly();
-        Ok(warns)
+        Ok(self.take_skipped().into_iter().collect())
     }
 
     /// Delete a working file and the folders it leaves empty. Failures are ignored: the file may be open elsewhere.
     pub(crate) fn remove_work_file(&self, rel: &str) {
+        let _ = self.try_remove_work_file(rel);
+    }
+
+    /// `remove_work_file` that says when the file could not be removed (a missing file is fine). The
+    /// read-only attribute is put back on failure.
+    pub(crate) fn try_remove_work_file(&self, rel: &str) -> Result<()> {
         let p = self.root.join(rel);
-        if let Ok(md) = fs::metadata(&p) {
-            let mut perm = md.permissions();
-            if perm.readonly() {
-                #[allow(clippy::permissions_set_readonly_false)]
-                perm.set_readonly(false);
-                let _ = fs::set_permissions(&p, perm);
+        links::refuse_reserved(&p, rel)?;
+        links::refuse_link_above(&p, rel)?;
+        let was_readonly = match fs::symlink_metadata(&p) {
+            Ok(md) if !md.file_type().is_symlink() && md.permissions().readonly() => {
+                locks::clear_readonly(&p);
+                true
+            }
+            _ => false,
+        };
+        match butler_store::retry_busy(|| links::remove_path(&p)) {
+            Ok(()) => butler_store::tick(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                if was_readonly {
+                    if let Ok(md) = fs::metadata(&p) {
+                        let mut perm = md.permissions();
+                        perm.set_readonly(true);
+                        let _ = fs::set_permissions(&p, perm);
+                    }
+                }
+                return Err(Error::User(format!(
+                    "{rel} could not be removed ({e}); it may be open in another program"
+                )));
             }
         }
-        let _ = fs::remove_file(&p);
+        self.forget_skipped(rel);
         let mut d = p.parent();
         while let Some(dir) = d.filter(|d| *d != self.root) {
             if fs::remove_dir(dir).is_err() {
@@ -312,6 +372,7 @@ impl Repo {
             }
             d = dir.parent();
         }
+        Ok(())
     }
 
     // ---- tags and milestones -----------------------------------------------
@@ -325,7 +386,7 @@ impl Repo {
         annotated: bool,
     ) -> Result<ObjectId> {
         check_ref_name(name)?;
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let target = self.resolve(rev.unwrap_or("HEAD"))?;
         let r = format!("refs/{dir}/{name}");
         if self.store.read_ref(&r)?.is_some() {
@@ -390,7 +451,7 @@ impl Repo {
     }
 
     pub fn delete_tag(&self, name: &str, milestone: bool) -> Result<()> {
-        let _l = self.store.lock()?;
+        let _l = self.lock_clean()?;
         let r = format!(
             "refs/{}/{name}",
             if milestone { "milestones" } else { "tags" }

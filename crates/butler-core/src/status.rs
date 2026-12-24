@@ -14,12 +14,20 @@ pub struct Status {
     pub ignored: Vec<String>,
     /// Unresolved merge conflicts.
     pub conflicted: Vec<String>,
+    /// Files of other version control systems (`.git` ...) that the newest version still holds (made before
+    /// FR-34). They are not compared; the next commit leaves them out.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub other_vcs: usize,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Rename {
     pub from: String,
     pub to: String,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Status {
@@ -34,10 +42,8 @@ impl Status {
 
 pub(crate) fn hash_file(f: &WFile) -> Result<ObjectId> {
     if f.symlink {
-        let t = fs::read_link(&f.abs).map_err(|e| Error::io(&f.abs, e))?;
-        return Ok(ObjectId(
-            *blake3::hash(t.to_string_lossy().as_bytes()).as_bytes(),
-        ));
+        let t = super::links::link_bytes(&f.abs)?;
+        return Ok(ObjectId(*blake3::hash(&t).as_bytes()));
     }
     let file = File::open(&f.abs).map_err(|e| Error::io(&f.abs, e))?;
     let mut h = blake3::Hasher::new();
@@ -57,7 +63,14 @@ impl Repo {
             None => BTreeMap::new(),
         };
         let ignore = butler_policy::Ignore::load(&self.root)?;
-        let walked = walk(&self.root, &ignore, &head_files)?;
+        // a stopped change can leave two spellings of one name: say how to put the folder back, not only that
+        let walked = walk(&self.root, &ignore, &head_files).map_err(|e| {
+            match self.stopped_note_error() {
+                Some(n) if e.to_string().contains("two names differ only by case") => n,
+                Some(n) => Error::User(format!("{e}\n{n}")),
+                None => e,
+            }
+        })?;
         let mut idx = Index::load(&self.store);
         // Hash only files whose size, mtime or racy state says the cache cannot be trusted.
         let hashed: Vec<Result<(ObjectId, Option<ObjectId>)>> = walked
@@ -74,6 +87,14 @@ impl Repo {
                 .trim_start_matches("refs/branches/")
                 .to_string(),
             conflicted: self.conflicted(),
+            other_vcs: match self.head_commit()? {
+                Some(h) => self
+                    .files_of_all(&h)?
+                    .keys()
+                    .filter(|k| butler_policy::reserved(k))
+                    .count(),
+                None => 0,
+            },
             ..Default::default()
         };
         let mut added: Vec<(String, ObjectId)> = vec![];
@@ -85,6 +106,11 @@ impl Repo {
             let mut entry_blob = blob;
             match head_files.get(&f.rel) {
                 None => added.push((f.rel.clone(), hash)),
+                // a file where a link was, or a link where a file was, with the same bytes
+                Some(l) if (l.kind == EntryKind::Symlink) != f.symlink => {
+                    st.modified.push(f.rel.clone());
+                    entry_blob = None;
+                }
                 Some(l) if blob == Some(l.id) => {}
                 Some(l) => {
                     if self.manifest_hash(l)? == hash {
@@ -106,7 +132,13 @@ impl Repo {
             );
         }
         let mut deleted: Vec<(String, ObjectId)> = vec![];
+        // a link that Butler could not make here is not "deleted": it was never here (and a commit keeps it)
+        // (status only reads the list; a command that holds the lock drops an entry whose path is here)
+        let skipped = self.skipped_links()?;
         for (k, l) in &head_files {
+            if l.kind == EntryKind::Symlink && skipped.contains(k) {
+                continue;
+            }
             if !seen.contains(k.as_str()) {
                 deleted.push((k.clone(), self.manifest_hash(l)?));
             }

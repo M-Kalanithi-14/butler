@@ -59,6 +59,15 @@ pub fn walk(root: &Path, ignore: &Ignore, tracked: &BTreeMap<String, Leaf>) -> R
             if rel.is_empty() && name == DIR {
                 continue;
             }
+            // the folders of other version control systems are never read, and count for no name clash
+            // (test-hooks build: BUTLER_SAVE_VCS makes a version as 1.1.0 did, with these paths inside)
+            #[cfg(feature = "test-hooks")]
+            let save = std::env::var_os("BUTLER_SAVE_VCS").is_some();
+            #[cfg(not(feature = "test-hooks"))]
+            let save = false;
+            if !save && butler_policy::reserved_name(&name) {
+                continue;
+            }
             if !seen.insert(name.to_lowercase()) {
                 return Err(Error::User(format!(
                     "{}: two names differ only by case or Unicode form ('{name}'); rename one so the project works on Windows and macOS",

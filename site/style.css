@@ -316,6 +316,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 #download .actions{margin-top:24px}
 
 /* downloads with copyable SHA-256 */
+.oneline{margin-top:32px}.oneline h3{font:600 16px/24px var(--sans);margin:0 0 8px}.oneline .hash{margin-top:8px}.oneline .small{margin:8px 0 0;font-size:13px;line-height:20px;color:var(--text-2)}
 .dl{margin-top:32px;border-top:1px solid var(--line)}
 .dl-row{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);gap:8px 24px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
 .dl-name{font-weight:500;text-decoration:none}

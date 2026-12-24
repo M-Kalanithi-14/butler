@@ -56,9 +56,10 @@ fn open_status_diff_restore_copy() {
     )
     .unwrap();
     assert!(df["html"].as_str().unwrap().contains("Howdy"));
-    assert!(call("diff", &json!({"repo": a["repo"], "rev": oldest}))
-        .unwrap_err()
-        .contains("first version"));
+    // the first version has no parent: everything in it is shown as added, with its content
+    let first = call("diff", &json!({"repo": a["repo"], "rev": oldest})).unwrap();
+    assert!(first["html"].as_str().unwrap().contains("Hello"));
+    assert_eq!(first["files"][0]["status"], "added");
     // history of one file
     assert_eq!(
         call("history", &json!({"repo": a["repo"], "path": "r.docx"}))
@@ -219,4 +220,30 @@ fn ui_never_uses_confirm_without_await() {
             }
         }
     }
+}
+
+/// Every request of the window is told as a read or as a write (the window waits for a running write before it closes).
+#[test]
+fn every_request_is_a_read_or_a_write() {
+    use butler_gui::{is_write, READS, WRITES};
+    let src = include_str!("../src/lib.rs");
+    let body = src.split("fn dispatch(cmd: &str").nth(1).unwrap();
+    let mut names = vec![];
+    for l in body.lines().filter(|l| l.starts_with("        \"")) {
+        if let Some(head) = l.split("=>").next().filter(|_| l.contains("=>")) {
+            names.extend(
+                head.split('|')
+                    .map(|n| n.trim().trim_matches('"').to_string()),
+            );
+        }
+    }
+    assert!(names.len() > 50, "{names:?}");
+    for n in &names {
+        assert!(
+            READS.contains(&n.as_str()) || WRITES.contains(&n.as_str()),
+            "{n} is neither a read nor a write"
+        );
+        assert_eq!(is_write(n), WRITES.contains(&n.as_str()), "{n}");
+    }
+    assert!(!READS.iter().any(|r| WRITES.contains(r)));
 }

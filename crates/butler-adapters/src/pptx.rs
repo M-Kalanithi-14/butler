@@ -201,20 +201,20 @@ impl FormatAdapter for Pptx {
             for y in &xb {
                 let name = y["name"].as_str().unwrap_or("");
                 match xa.iter().find(|x| x["name"] == y["name"]) {
-                    Some(x) if x["text"] != y["text"] => {
-                        // a title edit is already reported as slide_title
-                        if !(is_title(x, &sa["title"])
-                            && is_title(y, &sb["title"])
-                            && sa["title"] != sb["title"])
-                        {
-                            text_change(
-                                "text",
-                                format!("{loc},shape={name}"),
-                                x["text"].as_str().unwrap_or(""),
-                                y["text"].as_str().unwrap_or(""),
-                                &mut cs,
-                            );
-                        }
+                    // a title edit is already reported as slide_title
+                    Some(x)
+                        if x["text"] != y["text"]
+                            && !(is_title(x, &sa["title"])
+                                && is_title(y, &sb["title"])
+                                && sa["title"] != sb["title"]) =>
+                    {
+                        text_change(
+                            "text",
+                            format!("{loc},shape={name}"),
+                            x["text"].as_str().unwrap_or(""),
+                            y["text"].as_str().unwrap_or(""),
+                            &mut cs,
+                        );
                     }
                     None => cs.push(
                         Change::new(Op::Add, "shape", format!("{loc},shape={name}"))

@@ -7,8 +7,12 @@ license.workspace = true
 
 [dependencies]
 blake3 = "1.8.9"
-butler-types = { version = "1.1.0", path = "../butler-types" }
+butler-types = { version = "1.2.0", path = "../butler-types" }
 zstd = "0.14.5"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[features]
+# Crash points for kill tests: `BUTLER_CRASH_AT=write_<n>` ends the process after the n-th durable write.
+test-hooks = []
