@@ -1633,7 +1633,7 @@ Check the audit log of the clinical profile.
 
 Check that no line of the audit log was changed, removed or added. Takes no options beyond the global ones.
 
-**When you need it.** You use the clinical profile and want to prove that the audit log is complete.
+**When you need it.** You use the clinical profile and want to check that nobody changed the audit log. The check does not show actions that Butler did not write down: see the warning on the page of all releases.
 
 **Read the answer.** `Audit log is intact: 5 entries.` is good. If a line was changed, removed or added, Butler says so.
 

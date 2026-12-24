@@ -4,6 +4,8 @@
 > **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair: clone and pull could write into hidden folders, the `.git` folder was saved, `butler gc` could delete saved versions, a file could go missing after a branch change, and a lock gave write permission to all users on Linux and macOS.
 >
 > Update with `butler update`, or in Alfred with Settings > Updates. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
+>
+> **Clinical profile, all versions up to Butler 1.2.0 and Alfred 1.3.0: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
 
 ## Butler 1.2.0 and Alfred 1.3.0 (2026-12-24)
 
