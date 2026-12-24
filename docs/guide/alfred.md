@@ -235,7 +235,7 @@ Alfred can look for a new version and install it. See [Install and update](insta
 - **Check now** checks at once. It works with every choice. Alfred says *Alfred is up to date.* or *Alfred {version} is available.*
 - **Download and install** appears when a newer version exists. Nothing is downloaded until you press it.
 
-If Scoop or winget installed Alfred, Alfred does not install by itself. It shows the command, for example `winget upgrade MK.Alfred`.
+If Scoop or winget installed Alfred, do not press **Download and install**: use `scoop update alfred` or `winget upgrade MK.Alfred`. Alfred 1.2.0 to 1.3.0 still show the button, and with Scoop it installs a second Alfred. See [If you installed with winget or Scoop](install.md#if-you-installed-with-winget-or-scoop).
 
 ### File Explorer menu
 

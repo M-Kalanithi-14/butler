@@ -323,6 +323,7 @@ def update_way(rel: dict, latest: dict, p: str, up: str) -> str:
         how = "In a terminal, run <code>butler update</code>." if vkey(rel[p]) >= (1, 1, 0) else f"This Butler cannot update itself. Download the new file from the {page}."
     else:
         how = "Open Settings, then Updates, and choose Check now." if vkey(rel[p]) >= (1, 2, 0) else f"This Alfred cannot update itself. Download the new installer from the {page} and run it."
+    how += f" If Scoop installed it, run <code>scoop update</code>, then <code>scoop update {p}</code>."
     return f"<p><strong>How to update:</strong> Update to {e(new)}. {how}</p>"
 
 
