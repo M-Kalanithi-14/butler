@@ -1955,12 +1955,12 @@ butler update
 ```
 
 ```text
-Butler 1.1.0 is available (you have 1.0.0). Run `butler update` to install it.
+Butler 1.2.0 is available (you have 1.1.0). Run `butler update` to install it.
 ```
 
 ```text
-Install Butler 1.1.0? [y/N] y
-Updated Butler 1.0.0 to 1.1.0. Run `butler --version` to check.
+Install Butler 1.2.0? [y/N] y
+Updated Butler 1.1.0 to 1.2.0. Run `butler --version` to check.
 ```
 
 Butler downloads the new `butler.exe`, checks its SHA-256 and its signature, and only then replaces the running program. If either check fails, the update is refused and the installed version stays as it is. Run `butler --version` afterwards to confirm the new version.
@@ -1984,7 +1984,7 @@ copy /Y .butler-backup-<number>.exe butler.exe
 
 On macOS and Linux use `ls -a .butler-backup-*` and `cp .butler-backup-<number>.exe butler`.
 
-**Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If there is one, it prints one line when the command ends: ``Butler 1.1.0 is available. Run `butler update`.`` The check waits at most 3 seconds. It never delays or fails the command.
+**Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If there is one, it prints one line when the command ends: ``Butler 1.2.0 is available. Run `butler update`.`` The check waits at most 3 seconds. It never delays or fails the command.
 
 It prints nothing in these cases: you use `--json`, the `CI` environment variable is set, or you run `butler update` itself.
 
