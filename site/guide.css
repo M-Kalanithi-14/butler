@@ -65,10 +65,6 @@ html{scroll-padding-top:calc(56px + 16px)}
 .gnav a{display:block;padding:6px 8px;border-radius:8px;text-decoration:none;color:var(--text-2)}
 .gnav a:hover{background:var(--raised);color:var(--text)}
 .gnav a[aria-current]{background:var(--raised);color:var(--text);font-weight:600;box-shadow:inset 0 1px 0 var(--rail-hi)}
-.gnav-dev{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
-.gnav-dev summary{padding:4px 8px;cursor:pointer;font:500 13px/18px var(--sans);letter-spacing:0;color:var(--text-2);border-radius:8px}
-.gnav-dev ul{margin-top:8px}
-.gnav-dev a{font:400 13px/18px var(--mono);overflow-wrap:anywhere}
 .gnav .side-ver{margin:20px 8px 0}
 .gmain{min-width:0}
 .gtoc{display:none}
@@ -174,6 +170,7 @@ html{scroll-padding-top:calc(56px + 16px)}
 .ccopy:hover{border-color:var(--term-text)}
 .ccopy svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ccopy:focus-visible,.cmd pre:focus-visible{outline-color:#f2ad94}
+.jbox pre{max-height:min(28rem,70vh);overflow:auto}
 
 /* steps */
 .doc ol.steps{list-style:none;counter-reset:step;margin:24px 0;padding:0}
