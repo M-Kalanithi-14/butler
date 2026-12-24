@@ -1,6 +1,36 @@
 {
   "warnings": [
     {
+      "id": "audit-gaps",
+      "title": "In the clinical profile, the audit log misses some actions",
+      "what": "In projects with the clinical profile, Butler and Alfred write each important action into the audit log. These actions leave no line there: delete a tag or a milestone, rename a branch, change to another branch, a merge that only moves the branch forward, get and send versions (pull and push), and stash and restore changes. `butler audit verify` still says that the log is intact, because it checks only the lines that are there.",
+      "not_affected": "You, if you do not use the clinical profile. Other projects have no audit log. Files and saved versions are not damaged.",
+      "affected": {
+        "butler": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0"
+        ],
+        "alfred": [
+          "1.0.0",
+          "1.1.0",
+          "1.2.0",
+          "1.2.1",
+          "1.2.2",
+          "1.3.0"
+        ]
+      },
+      "fixed_in": {
+        "butler": null,
+        "alfred": null
+      },
+      "planned": "A later version of Butler and Alfred will repair this.",
+      "fix": [
+        "Write these actions down by hand until then: date and time, person, action, and the name of the branch, tag or milestone.",
+        "Do not use the audit log or `butler audit verify` as proof that every action is recorded."
+      ]
+    },
+    {
       "id": "untrusted-remote",
       "title": "Clone and pull only from people you trust",
       "what": "`butler clone` and `butler pull` did not check the file paths in a remote folder. A harmful remote folder can place files in the hidden `.git` and `.butler` folders of your project, for example a Git hook. Git then starts that program at your next Git command. The repaired version checks every path before it writes, refuses such a version and changes nothing.",
