@@ -2,9 +2,9 @@
   "warnings": [
     {
       "id": "shared-folder-paths",
-      "title": "A harmful shared folder can place files outside your project",
-      "what": "`butler clone` and `butler pull` do not refuse every harmful file path. A shared folder that a harmful person has changed can place files outside your project folder, or in the hidden `.butler` folder. Such a file can start a foreign program on your computer. Our texts for Butler 1.2.0 said that all such paths are refused. That was wrong.",
-      "not_affected": "You, if you never use clone or pull, or use them only with folders that nobody else can change. In Alfred 1.1.0 and later, Get (pull) is switched off.",
+      "title": "A harmful shared folder or project folder can place files outside your project",
+      "what": "Butler and Alfred do not refuse every harmful file path in a saved version. A harmful person can use this in two ways: with a shared folder that you clone or pull from, or with a whole project folder that you receive and open. In a received project it happens, for example, when you change the branch. Files can then come outside your project folder, or into the hidden `.butler` folder. Such a file can start a foreign program on your computer. Our texts for Butler 1.2.0 said that all such paths are refused. That was wrong.",
+      "not_affected": "You, if all your projects and shared folders come from you or from persons you trust. In Alfred 1.1.0 and later, Get (pull) is switched off, so only a received project folder can do this.",
       "affected": {
         "butler": [
           "1.0.0",
@@ -12,18 +12,24 @@
           "1.2.0"
         ],
         "alfred": [
-          "1.0.0"
+          "1.0.0",
+          "1.1.0",
+          "1.2.0",
+          "1.2.1",
+          "1.2.2",
+          "1.3.0"
         ]
       },
       "fixed_in": {
         "butler": null,
-        "alfred": "1.1.0"
+        "alfred": null
       },
-      "planned": "The next version of Butler will repair this.",
+      "planned": "The next versions of Butler and Alfred will repair this.",
       "fix": [
         "Use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.",
+        "Do not open a project folder in Butler or Alfred if it comes from a person you do not trust. Ask for the plain files, without the hidden `.butler` folder, and start a new project with them.",
         "If you have Alfred 1.0.0, do not use Get (pull) with a folder from somebody else. Download the newest Alfred.",
-        "Did you clone or pull from a folder that you do not trust? Look for files that you do not know beside and above your project folder. Do not open them."
+        "Did you use a shared folder or project folder that you do not trust? Look for files that you do not know beside and above your project folder. Do not open them."
       ]
     },
     {
