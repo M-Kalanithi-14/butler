@@ -10,6 +10,19 @@
   ],
   "releases": [
     {
+      "slug": "butler-1.2.1-alfred-1.3.1",
+      "butler": "1.2.1",
+      "alfred": "1.3.1",
+      "date": "2026-12-26",
+      "tags": {
+        "butler": "v1.2.1",
+        "alfred": "alfred-v1.3.1"
+      },
+      "changes": "Butler 1.2.1 and Alfred 1.3.1 repair two security faults: a harmful saved version could place files outside the project folder, and a project from somebody else could choose which program Butler starts when you compare versions. Please update.",
+      "latest": true,
+      "butler_setup": true
+    },
+    {
       "slug": "butler-1.2.0-alfred-1.3.0",
       "butler": "1.2.0",
       "alfred": "1.3.0",
@@ -19,7 +32,6 @@
         "alfred": "alfred-v1.3.0"
       },
       "changes": "Search and blame, undo commands, safer autosaves, a merge screen, a branch graph, a Windows installer for Butler, and repairs of faults that could lose data or run foreign programs.",
-      "latest": true,
       "butler_setup": true
     },
     {

@@ -93,13 +93,12 @@ fn copy_dir(repo: &Path, rev: &str) -> PathBuf {
     repo.with_file_name(format!("{name} restored {}", short(rev)))
 }
 
-fn diff_files(
-    r: &Repo,
-    a: Option<&str>,
-    b: Option<&str>,
-    path: Option<&str>,
-) -> Result<Vec<butler_core::FileDiff>, String> {
-    diff_from(r, Left::Rev(a), b, path)
+fn preview_opts() -> DiffOpts {
+    DiffOpts {
+        max_changes: 2000,
+        show_recalc: false,
+        previews: true,
+    }
 }
 
 fn diff_from(
@@ -107,15 +106,13 @@ fn diff_from(
     from: Left,
     b: Option<&str>,
     path: Option<&str>,
-) -> Result<Vec<butler_core::FileDiff>, String> {
-    let (reg, _) = r.registry().map_err(err)?;
-    let o = DiffOpts {
-        max_changes: 2000,
-        show_recalc: false,
-        previews: true,
-    };
+) -> Result<(Vec<butler_core::FileDiff>, Vec<String>), String> {
+    let (reg, warnings) = r.registry().map_err(err)?;
     let paths: Vec<String> = path.map(String::from).into_iter().collect();
-    r.diff_from(&reg, from, b, &paths, &o).map_err(err)
+    let files = r
+        .diff_from(&reg, from, b, &paths, &preview_opts())
+        .map_err(err)?;
+    Ok((files, warnings))
 }
 
 /// The `paths` of a request: the files one version command acts on (none means all of them).
@@ -133,18 +130,6 @@ fn paths_of(a: &Value) -> Vec<String> {
 /// The stash number `n` of a request (0 is the newest).
 fn index(a: &Value) -> usize {
     a["n"].as_u64().unwrap_or(0) as usize
-}
-
-/// The HTML diff of one file between two versions (`a` none: from nothing).
-fn html_of(
-    r: &Repo,
-    a: Option<&str>,
-    b: Option<&str>,
-    path: &str,
-    lang: &str,
-) -> Result<String, String> {
-    let files = diff_files(r, a, b, Some(path))?;
-    Ok(plain_diff(&butler_core::render_html(&files), &files, lang))
 }
 
 /// Text for a message box or a row, in the language set in the user config (English when unset).
@@ -581,6 +566,7 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             let st = r.status(false).map_err(err)?;
             let mut v = val(&st)?;
             v["clean"] = json!(st.is_clean());
+            v["warnings"] = json!(r.pdf_setting_warning().map_err(err)?.as_slice());
             Ok(v)
         }
         "unchecked_phi" => {
@@ -701,22 +687,25 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
         // The working folder against HEAD (no `rev`), or one version against its parent (the first version: against nothing).
         "diff" => {
             let r = open(args)?;
-            let files = match s(args, "rev") {
-                None => diff_files(&r, None, None, s(args, "path"))?,
+            let (files, warnings) = match s(args, "rev") {
+                None => diff_from(&r, Left::Rev(None), None, s(args, "path"))?,
                 Some(rev) => {
                     let id = r.resolve(rev).map_err(err)?;
                     let c = r.commit_obj(&id).map_err(err)?;
                     let to = Some(id.to_hex());
                     match c.parents.first() {
-                        Some(p) => {
-                            diff_files(&r, Some(&p.to_hex()), to.as_deref(), s(args, "path"))?
-                        }
+                        Some(p) => diff_from(
+                            &r,
+                            Left::Rev(Some(&p.to_hex())),
+                            to.as_deref(),
+                            s(args, "path"),
+                        )?,
                         None => diff_from(&r, Left::Nothing, to.as_deref(), s(args, "path"))?,
                     }
                 }
             };
             Ok(
-                json!({"html": plain_diff(&butler_core::render_html(&files), &files, &lang_of(args)), "files": val(&files)?}),
+                json!({"html": plain_diff(&butler_core::render_html(&files), &files, &lang_of(args)), "files": val(&files)?, "warnings": warnings}),
             )
         }
         // mode "copy": into a new folder beside the repository; "replace": over the working file.
@@ -790,23 +779,25 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
         // SPEC-004 FR-1 to FR-6: search, blame, undo-style commands, amend.
         "search" => {
             let r = open(args)?;
-            let (reg, _) = r.registry().map_err(err)?;
+            let (reg, warnings) = r.registry().map_err(err)?;
             let o = SearchOpts {
                 text: need(args, "text")?,
                 regex: args["regex"].as_bool().unwrap_or(false),
                 path: s(args, "path"),
                 all_branches: args["all_branches"].as_bool().unwrap_or(false),
             };
-            let (hits, warnings) = r.search(&reg, &o).map_err(err)?;
-            Ok(json!({"hits": val(&hits)?, "warnings": warnings}))
+            let (hits, mut notes) = r.search(&reg, &o).map_err(err)?;
+            notes.extend(warnings);
+            Ok(json!({"hits": val(&hits)?, "warnings": notes}))
         }
         "blame" => {
             let r = open(args)?;
-            let (reg, _) = r.registry().map_err(err)?;
-            let (b, warnings) = r
+            let (reg, warnings) = r.registry().map_err(err)?;
+            let (b, mut notes) = r
                 .blame(&reg, need(args, "path")?, s(args, "rev"))
                 .map_err(err)?;
-            Ok(json!({"blame": val(&b)?, "warnings": warnings}))
+            notes.extend(warnings);
+            Ok(json!({"blame": val(&b)?, "warnings": notes}))
         }
         "revert" => val(&open(args)?
             .revert(need(args, "rev")?, &paths_of(args), None, None)
@@ -845,16 +836,17 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
                 .ok_or("no versions yet; there is nothing to merge into")?;
             let theirs = r.resolve_commit(need(args, "branch")?).map_err(err)?;
             let base = r.merge_base(&ours, &theirs).map_err(err)?.0;
-            let files = diff_files(
+            let (files, warnings) = diff_from(
                 &r,
-                base.map(|b| b.to_hex()).as_deref(),
+                Left::Rev(base.map(|b| b.to_hex()).as_deref()),
                 Some(&theirs.to_hex()),
                 None,
             )?;
-            Ok(json!(files
+            let files = files
                 .iter()
                 .map(|f| json!({"path": f.path, "status": f.status}))
-                .collect::<Vec<_>>()))
+                .collect::<Vec<_>>();
+            Ok(json!({"files": files, "warnings": warnings}))
         }
         "merge_sides" => {
             let r = open(args)?;
@@ -865,9 +857,18 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
                 .ok_or("no merge is in progress")?;
             let b = base.map(|b| b.to_hex());
             let lang = lang_of(args);
-            let mine = html_of(&r, b.as_deref(), Some(&ours.to_hex()), path, &lang)?;
-            let theirs = html_of(&r, b.as_deref(), Some(&theirs.to_hex()), path, &lang)?;
-            Ok(json!({"mine": mine, "theirs": theirs}))
+            // Both sides are one comparison: discover adapters and report warnings once.
+            let (reg, warnings) = r.registry().map_err(err)?;
+            let paths = [path.to_owned()];
+            let html = |rev: &str| -> Result<String, String> {
+                let files = r
+                    .diff(&reg, b.as_deref(), Some(rev), &paths, &preview_opts())
+                    .map_err(err)?;
+                Ok(plain_diff(&butler_core::render_html(&files), &files, &lang))
+            };
+            let mine = html(&ours.to_hex())?;
+            let theirs = html(&theirs.to_hex())?;
+            Ok(json!({"mine": mine, "theirs": theirs, "warnings": warnings}))
         }
         "merge_abort" => Ok(json!({"restored": open(args)?
             .merge_abort()
@@ -953,23 +954,18 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
         }
         "autosave_diff" => {
             let r = open(args)?;
-            let (reg, _) = r.registry().map_err(err)?;
-            let o = DiffOpts {
-                max_changes: 2000,
-                show_recalc: false,
-                previews: true,
-            };
+            let (reg, warnings) = r.registry().map_err(err)?;
             let files = r
-                .autosave_diff(&reg, need(args, "id")?, &[], &o)
+                .autosave_diff(&reg, need(args, "id")?, &[], &preview_opts())
                 .map_err(err)?;
             Ok(
-                json!({"html": plain_diff(&butler_core::render_html(&files), &files, &lang_of(args)), "files": val(&files)?}),
+                json!({"html": plain_diff(&butler_core::render_html(&files), &files, &lang_of(args)), "files": val(&files)?, "warnings": warnings}),
             )
         }
         // What bringing an autosave back would do to the folder as it is now: files replaced, put back, removed.
         "autosave_preview" => {
             let r = open(args)?;
-            let (reg, _) = r.registry().map_err(err)?;
+            let (reg, warnings) = r.registry().map_err(err)?;
             let o = DiffOpts {
                 max_changes: 1,
                 show_recalc: false,
@@ -981,7 +977,9 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
                 .map_err(err)?;
             let n = |st: &str| files.iter().filter(|f| f.status == st).count();
             // left is the autosave, right the folder: "added" is in the folder only (will be removed)
-            Ok(json!({"replaced": n("modified"), "put_back": n("deleted"), "removed": n("added")}))
+            Ok(
+                json!({"replaced": n("modified"), "put_back": n("deleted"), "removed": n("added"), "warnings": warnings}),
+            )
         }
         // the change that waits, for the banner: `state` is null when nothing waits or a command is working now
         "unfinished" => Ok(match open(args)?.unfinished() {

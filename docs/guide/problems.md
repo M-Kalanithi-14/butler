@@ -107,7 +107,7 @@ If the note about the stop is damaged, `butler recover` says so and names `--dis
 | *Could not check for updates:* | You may be offline. Try again later. The programs work without it. |
 | The update was refused: the signature or the SHA-256 sum is wrong. | Nothing was installed. Download the installer from the website and check its sum. See [Install and update](install.md#check-the-download-optional). |
 | `butler update` says to use `scoop update butler` or `winget upgrade MK.Butler` | Scoop or winget installed Butler, so they must update it. Use the command. |
-| Two Alfreds are installed, or the Alfred from Scoop stays old | The update button of Alfred 1.2.0 to 1.3.0 installed a second copy. Uninstall the Alfred in the Windows **Settings**, under **Apps**, then run `scoop update alfred`. Your projects stay. |
+| Two Alfreds are installed, or the Alfred from Scoop stays old | The update button of Alfred 1.2.0 to 1.3.1 installed a second copy. Uninstall the Alfred in the Windows **Settings**, under **Apps**, then run `scoop update alfred`. Your projects stay. |
 | `butler.exe` is gone after a power cut during an update | A copy is beside it, named `.butler-backup-<number>.exe`. In that folder, run `copy /Y .butler-backup-<number>.exe butler.exe`. |
 
 ## The line in PowerShell does not work

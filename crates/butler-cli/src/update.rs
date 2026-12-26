@@ -721,11 +721,14 @@ fn run_inner(
 }
 
 /// Starts the background check for a command (FR-5). None when it must not run.
-pub fn start_auto_check(skip: bool, repo: Option<&Path>) -> Option<Receiver<Option<String>>> {
+pub fn start_auto_check(skip: bool) -> Option<Receiver<Option<String>>> {
     if skip || std::env::var_os("CI").is_some() {
         return None;
     }
-    match butler_core::update_mode(auto_check_value(repo).as_deref()) {
+    let auto = butler_core::user_config_get("update.auto_check")
+        .ok()
+        .flatten();
+    match butler_core::update_mode(auto.as_deref()) {
         UpdateMode::Off => return None,
         UpdateMode::Download => {
             start_background("download");
@@ -755,14 +758,6 @@ pub fn finish_auto_check(rx: Option<Receiver<Option<String>>>, skip: bool) {
     }
     if !skip && std::env::var_os("CI").is_none() {
         say_pending();
-    }
-}
-
-fn auto_check_value(repo: Option<&Path>) -> Option<String> {
-    let key = "update.auto_check";
-    match butler_core::Repo::discover(repo.unwrap_or(Path::new("."))) {
-        Ok(r) => r.config_get(key).ok().flatten(),
-        Err(_) => butler_core::user_config_get(key).ok().flatten(),
     }
 }
 

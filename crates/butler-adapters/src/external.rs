@@ -36,28 +36,118 @@ pub struct Found {
     pub manifest: Manifest,
     pub dir: std::path::PathBuf,
     pub hash: String,
+    pub file_count: usize,
     /// Repository adapters need approval; user-installed ones do not.
     pub from_repo: bool,
 }
 
+fn checked_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    let m = std::fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::MetadataExt::file_attributes(&m) & 0x400 != 0; // reparse point
+    #[cfg(not(windows))]
+    let linked = m.is_symlink();
+    if linked || !(m.is_dir() || m.is_file()) {
+        return Err(std::io::Error::other(format!(
+            "{} is a link, junction or special file",
+            path.display()
+        )));
+    }
+    Ok(m)
+}
+
+// Bind the approval to the exact bytes parsed, plus each relative name and file digest.
+// Lengths and fixed-size digests keep the records unambiguous even for non-UTF-8 names.
+fn approval(dir: &Path, manifest: &[u8]) -> std::io::Result<(String, usize)> {
+    let mut hash = blake3::Hasher::new();
+    let mut count = 0;
+    let mut pending = vec![dir.to_owned()];
+    while let Some(folder) = pending.pop() {
+        let mut entries = std::fs::read_dir(&folder)?.collect::<std::io::Result<Vec<_>>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            if checked_metadata(&path)?.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let name = path
+                .strip_prefix(dir)
+                .expect("entry below directory")
+                .as_os_str()
+                .as_encoded_bytes();
+            let mut file = blake3::Hasher::new();
+            file.update_reader(std::fs::File::open(&path)?)?;
+            hash.update(&(name.len() as u64).to_le_bytes());
+            hash.update(name);
+            hash.update(file.finalize().as_bytes());
+            count += 1;
+        }
+    }
+    Ok((
+        format!("v2:{}:{}", blake3::hash(manifest), hash.finalize()),
+        count,
+    ))
+}
+
+fn read_manifest(dir: &Path, from_repo: bool) -> std::io::Result<Vec<u8>> {
+    let path = dir.join(MANIFEST);
+    if from_repo {
+        if !checked_metadata(dir)?.is_dir() {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        if !checked_metadata(&path)?.is_file() {
+            return Err(std::io::Error::other("expected a manifest file"));
+        }
+    }
+    std::fs::read(path)
+}
+
 /// Read every `<root>/<id>/butler-adapter.toml`. A bad manifest becomes a warning, never a crash.
 pub fn discover(root: &Path, from_repo: bool, warnings: &mut Vec<String>) -> Vec<Found> {
+    if from_repo {
+        if let Err(e) = checked_metadata(root) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                warnings.push(format!("{}: {e}; project adapters ignored", root.display()));
+            }
+            return vec![];
+        }
+    }
     let Ok(rd) = std::fs::read_dir(root) else {
         return vec![];
     };
     let mut out = vec![];
-    for e in rd.flatten().filter(|e| e.path().is_dir()) {
+    for e in rd.flatten() {
         let file = e.path().join(MANIFEST);
-        let Ok(bytes) = std::fs::read(&file) else {
-            continue;
+        let bytes = match read_manifest(&e.path(), from_repo) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    warnings.push(format!("{}: {err}; adapter ignored", file.display()));
+                }
+                continue;
+            }
         };
         let parsed = std::str::from_utf8(&bytes)
             .map_err(|e| e.to_string())
             .and_then(|t| toml::from_str::<Manifest>(t).map_err(|e| e.to_string()));
         match parsed {
             Ok(m) if m.protocol == PROTOCOL && !m.command.is_empty() => {
+                let (hash, file_count) = if from_repo {
+                    match approval(&e.path(), &bytes) {
+                        Ok(result) => result,
+                        Err(err) => {
+                            warnings
+                                .push(format!("{}: {err}; adapter ignored", e.path().display()));
+                            continue;
+                        }
+                    }
+                } else {
+                    (blake3::hash(&bytes).to_hex().to_string(), 1)
+                };
                 out.push(Found {
-                    hash: blake3::hash(&bytes).to_hex().to_string(),
+                    hash,
+                    file_count,
                     manifest: m,
                     dir: e.path(),
                     from_repo,
@@ -77,6 +167,8 @@ pub struct External {
     m: Manifest,
     dir: std::path::PathBuf,
     tmp: std::path::PathBuf,
+    /// Only repository adapters need approval. Keep the original hash across calls.
+    approved_hash: Option<String>,
     id: &'static str,
     exts: &'static [&'static str],
 }
@@ -95,6 +187,7 @@ impl External {
             m: f.manifest.clone(),
             dir: f.dir.clone(),
             tmp: tmp.to_path_buf(),
+            approved_hash: f.from_repo.then(|| f.hash.clone()),
             id,
             exts: Box::leak(exts.into_boxed_slice()),
         }
@@ -102,12 +195,26 @@ impl External {
 
     fn call(&self, req: &Value, timeout: Duration) -> Result<Value, AdapterError> {
         let (prog, args) = self.m.command.split_first().expect("checked at discovery");
-        let mut child = Command::new(prog)
+        let mut command = Command::new(prog);
+        command
             .args(args)
             .current_dir(&self.dir)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(approved) = &self.approved_hash {
+            let current =
+                read_manifest(&self.dir, true).and_then(|bytes| approval(&self.dir, &bytes));
+            if !current.is_ok_and(|(hash, _)| &hash == approved) {
+                return Err(AdapterError::Parse(format!(
+                    "adapter '{0}' in this repository has not run: it changed after approval and must be approved again. Check every file in {1}, then run: butler adapters trust {0}",
+                    self.id,
+                    self.dir.display()
+                )));
+            }
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| AdapterError::Parse(format!("cannot start adapter '{}': {e}", self.id)))?;
         let mut stdin = child.stdin.take().expect("piped");

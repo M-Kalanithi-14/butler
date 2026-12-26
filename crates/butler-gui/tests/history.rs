@@ -107,6 +107,76 @@ fn docx_fixture(t: &tempfile::TempDir) -> (PathBuf, Value) {
 }
 
 #[test]
+fn diff_warns_once_and_runs_the_pdf_program_only_from_user_settings() {
+    let _g = lock();
+    let t = tempfile::tempdir().unwrap();
+    let (d, a) = fixture(&t);
+    let pdf = d.join("report.pdf");
+    std::fs::write(&pdf, "%PDF-1.4\none").unwrap();
+    commit(&a, "first PDF");
+    std::fs::write(&pdf, "%PDF-1.4\ntwo").unwrap();
+
+    // Leave a marker beside the temporary program, outside the project.
+    let program = if cfg!(windows) {
+        let p = t.path().join("reader.cmd");
+        std::fs::write(&p, "@echo off\r\necho x>\"%~dp0started\"\r\necho hello\r\n").unwrap();
+        p
+    } else {
+        let p = t.path().join("reader.sh");
+        std::fs::write(&p, "#!/bin/sh\necho x > \"${0%/*}/started\"\necho hello\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        p
+    };
+    let marker = t.path().join("started");
+    let setting = format!("\n[adapters]\npdftotext = {}\n", json!(program));
+    let config = d.join(".butler/config.toml");
+    let original = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{original}{setting}")).unwrap();
+
+    let args = with(&a, json!({"path": "report.pdf"}));
+    let diff = call("diff", &args).unwrap();
+    assert!(!marker.exists(), "diff ran the project's PDF program");
+    let warnings = diff["warnings"].as_array().expect("diff warnings");
+    let mut ignored = warnings
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|w| w.contains("adapters.pdftotext"));
+    let warning = ignored.next().expect("ignored project PDF setting");
+    assert!(warning.contains("config.toml"), "{warning}");
+    assert!(
+        warning.contains("butler config set --global adapters.pdftotext"),
+        "{warning}"
+    );
+    assert!(ignored.next().is_none(), "duplicate warning: {warnings:?}");
+
+    let status = call("status", &a).unwrap();
+    assert_eq!(status["warnings"], json!([warning]));
+    let saved = call("commit", &with(&a, json!({"message": "second PDF"}))).unwrap();
+    assert_eq!(
+        saved["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w.as_str() == Some(warning))
+            .count(),
+        1
+    );
+    assert!(
+        !marker.exists(),
+        "status or commit ran the project's PDF program"
+    );
+
+    // The same value in the user file counts; new content makes the comparison read the file again.
+    std::fs::write(&config, original).unwrap();
+    assert_eq!(call("status", &a).unwrap()["warnings"], json!([]));
+    std::fs::write(t.path().join("u.toml"), setting).unwrap();
+    std::fs::write(&pdf, "%PDF-1.4\nthree").unwrap();
+    call("diff", &args).unwrap();
+    assert!(marker.exists(), "diff did not run the user's PDF program");
+}
+
+#[test]
 fn search_reports_text_added_and_removed_in_a_docx() {
     let _g = lock();
     let t = tempfile::tempdir().unwrap();
@@ -250,8 +320,22 @@ fn merge_conflict_resolved_per_file_and_finished() {
         .as_array()
         .unwrap()
         .is_empty());
-    // finish the merge as a version
-    call("commit", &with(&a, json!({"message": "merge draft"}))).unwrap();
+    // Finishing a merge uses commit; its result must carry the warning too.
+    let config = d.join(".butler/config.toml");
+    let original = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{original}\n[adapters]\npdftotext = 'ignored'\n"),
+    )
+    .unwrap();
+    let result = call("commit", &with(&a, json!({"message": "merge draft"}))).unwrap();
+    assert_eq!(
+        result["warnings"]
+            .to_string()
+            .matches("--global adapters.pdftotext")
+            .count(),
+        1
+    );
     assert_eq!(
         call("timeline", &with(&a, json!({"limit": 1}))).unwrap()[0]["message"],
         "merge draft"
@@ -280,8 +364,26 @@ fn merge_preview_lists_changed_files_and_abort_restores() {
     std::fs::write(d.join("b.txt"), "one\nDRAFT\nthree\n").unwrap();
     commit(&a, "draft work");
     call("switch", &with(&a, json!({"name": main}))).unwrap();
+    let config = d.join(".butler/config.toml");
+    let original = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{original}\n[adapters]\npdftotext = 'ignored'\n"),
+    )
+    .unwrap();
+    let warned_once = |notes: &Value| {
+        assert_eq!(
+            notes
+                .to_string()
+                .matches("--global adapters.pdftotext")
+                .count(),
+            1,
+            "{notes}"
+        );
+    };
     let prev = call("merge_preview", &with(&a, json!({"branch": "draft"}))).unwrap();
-    let paths: Vec<&str> = prev
+    warned_once(&prev["warnings"]);
+    let paths: Vec<&str> = prev["files"]
         .as_array()
         .unwrap()
         .iter()
@@ -295,6 +397,9 @@ fn merge_preview_lists_changed_files_and_abort_restores() {
     commit(&a, "main b");
     let m = call("merge", &with(&a, json!({"branch": "draft"}))).unwrap();
     assert_eq!(m["outcome"], "conflicts");
+    warned_once(&m["notes"]);
+    let sides = call("merge_sides", &with(&a, json!({"path": "b.txt"}))).unwrap();
+    warned_once(&sides["warnings"]);
     call("merge_abort", &a).unwrap();
     assert!(call("status", &a).unwrap()["conflicted"]
         .as_array()

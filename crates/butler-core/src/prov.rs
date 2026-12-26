@@ -304,8 +304,9 @@ impl Repo {
             )));
         }
         let (id, head, recs) = self.runs_upto(rev)?;
-        fs::create_dir_all(to).map_err(|e| Error::io(to, e))?;
+        // Restore checks all paths before it creates the destination.
         self.restore(&[".".to_string()], Some(&id.to_hex()), Some(to), true)?;
+        fs::create_dir_all(to).map_err(|e| Error::io(to, e))?; // no file may have been written
         let mut files = vec![];
         for (path, l) in self.files_of(&id)? {
             if l.kind == EntryKind::File {

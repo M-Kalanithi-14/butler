@@ -346,11 +346,20 @@ impl Repo {
             .collect()
     }
 
+    /// FR-44: check stored paths before cleanup, status (which saves the index) or a transaction.
+    pub(crate) fn vet_work_paths<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a String>,
+    ) -> Result<()> {
+        for p in paths {
+            links::refuse_reserved(&self.root.join(p), p)?;
+        }
+        Ok(())
+    }
+
     /// Before anything changes: every file the plan replaces or removes must be free.
     pub(crate) fn check_acts(&self, acts: &[Act]) -> Result<()> {
-        for a in acts {
-            links::refuse_reserved(&self.root.join(a.path()), a.path())?;
-        }
+        self.vet_work_paths(acts.iter().map(Act::path))?;
         let bad = self.open_elsewhere(acts.iter().map(Act::path));
         if bad.is_empty() {
             return Ok(());
@@ -423,7 +432,7 @@ impl Repo {
         } else {
             branch.to_string()
         };
-        self.refuse_stopped()?;
+        let lock = self.lock_for_preflight()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User("a merge is already in progress; finish it with `butler resolve` and `butler commit`, or run `butler merge --abort`".into()));
         }
@@ -431,13 +440,22 @@ impl Repo {
             .head_commit()?
             .ok_or_else(|| Error::User("no commits yet; there is nothing to merge into".into()))?;
         let theirs = self.resolve(branch)?;
+        let up_to_date = self.is_ancestor(&theirs, &ours)?;
+        let fo = self.files_of(&ours)?;
+        let ft = if up_to_date {
+            BTreeMap::new()
+        } else {
+            self.files_of(&theirs)?
+        };
+        // Both merge modes take writes and removals from the tips, never a base-only path.
+        self.vet_work_paths(fo.keys().chain(ft.keys()))?;
+        self.clean_locked(&lock);
         let st = self.status(false)?;
         if !st.is_clean() {
             return Err(Error::User(
                 "there are uncommitted changes; commit them or restore them before merging".into(),
             ));
         }
-        let _lock = self.lock_clean()?;
         let head_ref = self.head_ref()?;
         let who = self.config.user.name.clone();
         let res = |outcome, commit: Option<String>, n, conflicts, notes| MergeResult {
@@ -447,10 +465,10 @@ impl Repo {
             conflicts,
             notes,
         };
-        if self.is_ancestor(&theirs, &ours)? {
-            return Ok(res("up-to-date", None, 0, vec![], vec![]));
+        let (reg, mut warnings) = self.registry()?;
+        if up_to_date {
+            return Ok(res("up-to-date", None, 0, vec![], warnings));
         }
-        let (fo, ft) = (self.files_of(&ours)?, self.files_of(&theirs)?);
         let same = |a: Option<&Leaf>, b: Option<&Leaf>| {
             a.map(|l| (l.id, l.kind, l.exec)) == b.map(|l| (l.id, l.kind, l.exec))
         };
@@ -479,12 +497,13 @@ impl Repo {
                     .update_ref(&head_ref, Some(ours), theirs, &who, "merge (fast-forward)")
             })?;
             self.enforce_readonly();
+            warnings.extend(self.take_skipped());
             return Ok(res(
                 "fast-forward",
                 Some(theirs.to_hex()),
                 0,
                 vec![],
-                self.take_skipped().into_iter().collect(),
+                warnings,
             ));
         }
         let (base, note) = self.merge_base(&ours, &theirs)?;
@@ -494,12 +513,12 @@ impl Repo {
         let (merged, conflicts, commit, saved) =
             self.transact("merge", &shown, &format!("The merge of '{shown}'"), |tx| {
                 let (merged, conflicts) =
-                    self.three_way(tx, ours, theirs, base, branch, &msg, false, &[])?;
+                    self.three_way(tx, &reg, ours, theirs, base, branch, &msg, false, &[])?;
                 if !conflicts.is_empty() {
                     return Ok((merged, conflicts, None, vec![]));
                 }
                 let r = self.commit_locked(
-                    &_lock,
+                    &lock,
                     &msg,
                     true,
                     &[],
@@ -511,8 +530,9 @@ impl Repo {
                 self.clear_merge_state()?;
                 Ok((merged, conflicts, Some(r.id), r.warnings))
             })?;
-        let notes: Vec<String> = note
+        let notes: Vec<String> = warnings
             .into_iter()
+            .chain(note)
             .chain(self.take_skipped())
             .chain(saved)
             .collect();
@@ -538,6 +558,7 @@ impl Repo {
     pub(crate) fn three_way(
         &self,
         tx: &recover::Tx,
+        reg: &Registry,
         ours: ObjectId,
         theirs: ObjectId,
         base: Option<ObjectId>,
@@ -555,7 +576,6 @@ impl Repo {
             None => BTreeMap::new(),
         };
         let (attrs, _) = butler_policy::Attrs::load(&self.root)?;
-        let (reg, _) = self.registry()?;
         let (mut acts, mut conflicts, mut merged) = (vec![], vec![], 0usize);
         let paths: std::collections::BTreeSet<&String> =
             fb.keys().chain(fo.keys()).chain(ft.keys()).collect();
@@ -718,7 +738,21 @@ impl Repo {
 
     /// Mark one conflict as resolved and remove the `.theirs` and `.base` helper files.
     pub fn resolve_conflict(&self, path: &str) -> Result<(Vec<String>, usize)> {
-        self.refuse_stopped()?;
+        self.resolve_conflict_inner(path, None)
+    }
+
+    /// Resolve one conflict by taking one side whole: `theirs` = the other branch's version, else the
+    /// current one ("keep mine"). The file is written from that version, then marked resolved. FR-8.
+    pub fn resolve_keep(&self, path: &str, theirs: bool) -> Result<(Vec<String>, usize)> {
+        self.resolve_conflict_inner(path, Some(theirs))
+    }
+
+    fn resolve_conflict_inner(
+        &self,
+        path: &str,
+        keep_theirs: Option<bool>,
+    ) -> Result<(Vec<String>, usize)> {
+        let lock = self.lock_for_preflight()?;
         let rel = norm_user_path(path)?;
         let mut st = self
             .merge_state()?
@@ -732,6 +766,25 @@ impl Repo {
                     "'{rel}' is not in the conflict list; see `butler status`"
                 ))
             })?;
+        if keep_theirs.is_some() && c.resolved {
+            return Err(Error::User(format!(
+                "'{rel}' is already resolved; edit the file or run butler merge --abort"
+            )));
+        }
+        self.vet_work_paths(c.helpers.iter().chain(std::iter::once(&c.path)))?;
+        let side = keep_theirs
+            .map(|theirs| self.files_of(if theirs { &st.theirs } else { &st.ours }))
+            .transpose()?;
+        self.clean_locked(&lock);
+        if let Some(files) = side {
+            let mut idx = Index::load(&self.store);
+            match files.get(&rel) {
+                Some(l) => self.apply_leaf(&rel, l)?,
+                None => self.remove_work_file(&rel),
+            }
+            idx.entries.remove(&rel);
+            idx.save(&self.store);
+        }
         let work = self.root.join(&rel);
         let text = links::here(&work, &rel)
             .filter(|m| m.is_file())
@@ -751,38 +804,6 @@ impl Repo {
         Ok((helpers, left))
     }
 
-    /// Resolve one conflict by taking one side whole: `theirs` = the other branch's version, else the
-    /// current one ("keep mine"). The file is written from that version, then marked resolved. FR-8.
-    pub fn resolve_keep(&self, path: &str, theirs: bool) -> Result<(Vec<String>, usize)> {
-        let rel = norm_user_path(path)?;
-        let st = self
-            .merge_state()?
-            .ok_or_else(|| Error::User("no merge is in progress".into()))?;
-        match st.conflicts.iter().find(|c| c.path == rel) {
-            None => {
-                return Err(Error::User(format!(
-                    "'{rel}' is not in the conflict list; see `butler status`"
-                )))
-            }
-            Some(c) if c.resolved => {
-                return Err(Error::User(format!(
-                    "'{rel}' is already resolved; edit the file or run butler merge --abort"
-                )))
-            }
-            _ => {}
-        }
-        let _lock = self.lock_clean()?;
-        let fo = self.files_of(if theirs { &st.theirs } else { &st.ours })?;
-        let mut idx = Index::load(&self.store);
-        match fo.get(&rel) {
-            Some(l) => self.apply_leaf(&rel, l)?,
-            None => self.remove_work_file(&rel),
-        }
-        idx.entries.remove(&rel);
-        idx.save(&self.store);
-        self.resolve_conflict(&rel)
-    }
-
     /// The commits of a merge in progress: (mine, theirs, common base). For the conflict view. FR-8.
     pub fn merge_commits(&self) -> Result<Option<(ObjectId, ObjectId, Option<ObjectId>)>> {
         Ok(self.merge_state()?.map(|s| (s.ours, s.theirs, s.base)))
@@ -790,11 +811,17 @@ impl Repo {
 
     /// Put every file the merge touched back to the current branch's version and drop the merge.
     pub fn merge_abort(&self) -> Result<usize> {
+        let lock = self.lock_for_preflight()?;
         let st = self
             .merge_state()?
             .ok_or_else(|| Error::User("no merge is in progress".into()))?;
-        let _lock = self.lock_clean()?;
+        let conflicts = st
+            .conflicts
+            .iter()
+            .flat_map(|c| c.helpers.iter().chain(std::iter::once(&c.path)));
+        self.vet_work_paths(st.touched.iter().chain(conflicts))?;
         let fo = self.files_of(&st.ours)?;
+        self.clean_locked(&lock);
         let mut idx = Index::load(&self.store);
         let mut acts = vec![];
         for p in &st.touched {

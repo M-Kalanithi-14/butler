@@ -113,8 +113,17 @@ async function elsewhere(name, { cmd, prepare = () => {}, begin, verify }) {
     mk(A, { 'a.txt': 'one\n' }, 'A base');
     mk(B, { 'b.txt': 'bee\n' }, 'B base');
     prepare();
+    // Both ordinary saves and finishing a merge must keep A's warnings after switching to B.
+    if (cmd === 'commit') {
+      const config = path.join(A, '.butler', 'config.toml');
+      writeFileSync(config, `${readFileSync(config, 'utf8')}\n[adapters]\npdftotext = 'ignored'\n`);
+    }
     const bLog = cli(B, 'log'), bStatus = cli(B, 'status');
     await openFolder(A);
+    if (cmd === 'commit') {
+      await page.waitForSelector('#status-warn:visible');
+      assert.match(await page.textContent('#status-warn'), /--global adapters\.pdftotext/);
+    }
     await page.evaluate(([d, c]) => { window.__slow.hits = 0; window.__slow.delay = (a) => (a.cmd === c && a.args.repo === d ? 4000 : 0); }, [A, cmd]);
     await begin();
     await sleep(200);
@@ -127,6 +136,7 @@ async function elsewhere(name, { cmd, prepare = () => {}, begin, verify }) {
     assert.equal(cli(B, 'status'), bStatus, 'B working folder changed');
     const s = await page.evaluate(() => ({ repo: state.repo, list: document.querySelector('#timeline').textContent, notice: document.querySelector('#notice').textContent, error: document.querySelector('#error').hidden ? '' : document.querySelector('#error').textContent, tl: state.graph.rows.map((r) => r.message) }));
     assert.equal(s.repo, B);
+    if (cmd === 'commit') assert.equal(s.notice.split('--global adapters.pdftotext').length - 1, 1, s.notice);
     assert.deepEqual(s.tl, ['B base'], 'B shows something that is not B');
     assert(!/A base|Saved from A|Revert|Renamed/.test(s.list), s.list);
     assert(s.error === '' || s.error.includes('writes-A'), `an error showed up as B's: ${s.error}`);

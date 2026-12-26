@@ -377,7 +377,21 @@ fn bring_back_counts_are_against_the_folder_as_it_is_now_and_the_preview_uses_wo
     std::fs::write(path(&a).join("a.txt"), "changed after\n").unwrap(); // replaced
     std::fs::remove_file(path(&a).join("b.txt")).unwrap(); // put back
     std::fs::write(path(&a).join("c.txt"), "c\n").unwrap(); // removed
+    let config = path(&a).join(".butler/config.toml");
+    let original = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{original}\n[adapters]\npdftotext = 'ignored'\n"),
+    )
+    .unwrap();
     let c = call("autosave_preview", &with(&a, json!({"id": id}))).unwrap();
+    assert_eq!(
+        c["warnings"]
+            .to_string()
+            .matches("--global adapters.pdftotext")
+            .count(),
+        1
+    );
     assert_eq!(
         (
             c["replaced"].clone(),

@@ -1,6 +1,26 @@
 # What is new
 
-This page lists what is new in Butler 1.2.0 and Alfred 1.3.0, compared with Butler 1.1.0 and Alfred 1.2.2. Each item says where to read more. Alfred and Butler have the same features in this release, so the two lists match.
+## Repaired in Butler 1.2.1 and Alfred 1.3.1
+
+These two versions repair two security faults. Please update. See [Update](install.md#update).
+
+**Files outside your project or in the hidden `.butler` folder.**
+
+- **What was wrong.** A saved version from a shared folder (`butler clone` or `butler pull`) or a project someone gave you could put files in either place. In older versions of Butler, `butler pull` could also replace existing files there. These files could start a program you had not chosen.
+- **What happens now.** Butler and Alfred check the paths before they write or remove your files. If one path is harmful, they stop and name it. Your working files, branches and tags stay as they were. After a refused `butler pull`, the data (packs) and names already fetched from the shared folder stay in `.butler`.
+- **What you still have to do.** Files that came in earlier stay. If you used a shared folder or a project folder that you do not trust, look for files that you do not know beside and above your project folder. Do not open them.
+
+**Programs used to compare files.**
+
+- **What was wrong.** Comparing files could start a program you had not chosen.
+- **What happens now.** Butler and Alfred ignore the project's choice of program for PDF text. You can [choose the program in your own settings](commands.md#config-set). Approval of a project's extra comparison program (an adapter) now covers every file in its folder.
+- **What you still have to do.** If you compared files in a project you do not trust before updating, run a virus check on your computer. Old adapter approvals no longer count. If you use a project adapter, check its files before you [approve it again](commands.md#adapters-trust). Even after updating, only use projects and shared folders from people you know and trust.
+
+**Update checks.** Butler and Alfred ignore `update.auto_check` in a project's settings. Choose [how to check for updates](install.md#the-four-choices) in your own settings.
+
+## New in Butler 1.2.0 and Alfred 1.3.0
+
+The rest of this page lists what was new in Butler 1.2.0 and Alfred 1.3.0, compared with Butler 1.1.0 and Alfred 1.2.2. Each item says where to read more. Alfred and Butler have the same features in this release, so the two lists match.
 
 ## New in both programs
 
@@ -43,7 +63,7 @@ This page lists what is new in Butler 1.2.0 and Alfred 1.3.0, compared with Butl
 - **Folders of other systems.** Butler no longer saves or writes `.git`, `.hg` or `.svn` folders. See [A Butler folder inside a Git folder](problems.md#a-butler-folder-inside-a-git-folder).
 - **Names that differ only in letter case** are refused. See [Two names that differ only in letter case](problems.md#two-names-that-differ-only-in-letter-case).
 - **An empty message is refused.** `butler commit --amend` now names the changed files that go into the version.
-- **Clone and pull are safer.** A harmful shared folder could place files in the hidden `.git` folder of your project, and so start foreign programs. Butler now leaves such files out. It does not refuse every harmful path yet: use only shared folders where you trust every person who can change them.
+- **Correction for Butler 1.2.0.** `butler clone` and `butler pull` left out files in `.git`, `.hg` and `.svn`. They did not stop a shared folder from placing files outside your project or in `.butler`. Butler 1.2.1 adds checks for those paths.
 - **Clean-up is safer.** `butler gc` stops and deletes nothing when it cannot read the list of branches.
 - **Alfred saves only to the branch that it shows.** If another window or a command changed the branch, Alfred tells you first and keeps your message.
 - **Locks on Linux and macOS.** `butler lock` gave write permission to all users of the computer. Now only you get it.

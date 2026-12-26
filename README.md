@@ -11,7 +11,12 @@
 One version history for every file in a project folder.
 
 > [!WARNING]
-> **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair:
+> **Update Butler 1.0.0 to 1.2.0 and Alfred 1.0.0 to 1.3.0.** Butler 1.2.1 and Alfred 1.3.1 fix two security faults:
+>
+> - A saved version from a shared folder or a project someone gave you could put files outside your project or inside `.butler`. `butler pull` could also replace existing files.
+> - Comparing versions could run a PDF program chosen by the project or an add-on reader whose files changed after you approved it.
+>
+> **Earlier repairs.** Butler 1.2.0 and Alfred 1.3.0 fixed these faults in older versions:
 >
 > - `butler clone` and `butler pull` from a harmful remote folder can place files in the hidden `.git` folder. This can start foreign programs on your computer.
 > - `butler gc` can delete saved versions when it cannot read the hidden folder `.butler/refs`.
@@ -21,11 +26,9 @@ One version history for every file in a project folder.
 >
 > **How to update:** run `butler update`, or in Alfred open Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Butler 1.0.0, Alfred 1.0.0 and Alfred 1.1.0 have no update function: [download the newest version](https://m-kalanithi-14.github.io/butler/#download). Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 >
-> **Butler 1.0.0 to 1.2.0: use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.** A harmful shared folder can place files outside your project folder, or in the hidden `.butler` folder. With `butler pull`, it can also replace files that are already there. Such files can start foreign programs on your computer. Comparing versions can also start a program that somebody else chose. The next version of Butler will repair these faults. In Alfred 1.1.0 and later, Get is switched off, so Alfred itself cannot bring in files from a shared folder. **All versions up to Butler 1.2.0 and Alfred 1.3.0: do not open a project folder from a person you do not trust.** Changing the branch in such a folder can place files outside your project. Do not compare versions in it either. (Updated 25 December 2026.)
+> **Clinical profile, all versions up to Butler 1.2.1 and Alfred 1.3.1: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
 >
-> **Clinical profile, all versions up to Butler 1.2.0 and Alfred 1.3.0: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
->
-> **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.0.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
+> **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.1.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
 
 **Butler** is the engine and the command line. **Alfred** is the desktop window that sits on top of it. Both are one Rust program family: Alfred calls the same engine as `butler`, in the same process.
 

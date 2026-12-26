@@ -1,15 +1,29 @@
 # Changelog
 
 > [!WARNING]
-> **Update Butler 1.0.0 and 1.1.0, and Alfred 1.0.0 to 1.2.2.** They have faults that Butler 1.2.0 and Alfred 1.3.0 repair: clone and pull could write into hidden folders, the `.git` folder was saved, `butler gc` could delete saved versions, a file could go missing after a branch change, and a lock gave write permission to all users on Linux and macOS.
+> **Update Butler 1.0.0 to 1.2.0 and Alfred 1.0.0 to 1.3.0.** Butler 1.2.1 and Alfred 1.3.1 fix two security faults:
+>
+> - A saved version from a shared folder or a project someone gave you could put files outside your project or inside `.butler`. `butler pull` could also replace existing files.
+> - Comparing versions could run a PDF program chosen by the project or an add-on reader whose files changed after you approved it.
+>
+> **Earlier repairs.** Butler 1.2.0 and Alfred 1.3.0 fixed these faults in older versions: clone and pull could write into hidden folders, the `.git` folder was saved, `butler gc` could delete saved versions, a file could go missing after a branch change, and a lock gave write permission to all users on Linux and macOS.
 >
 > Update with `butler update`, or in Alfred with Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 >
-> **Butler 1.0.0 to 1.2.0: use `butler clone` and `butler pull` only with shared folders where you trust every person who can change them.** A harmful shared folder can place files outside your project folder, or in the hidden `.butler` folder. With `butler pull`, it can also replace files that are already there. Such files can start foreign programs on your computer. Comparing versions can also start a program that somebody else chose. The next version of Butler will repair these faults. In Alfred 1.1.0 and later, Get is switched off, so Alfred itself cannot bring in files from a shared folder. **All versions up to Butler 1.2.0 and Alfred 1.3.0: do not open a project folder from a person you do not trust.** Changing the branch in such a folder can place files outside your project. Do not compare versions in it either. (Updated 25 December 2026.)
+> **Clinical profile, all versions up to Butler 1.2.1 and Alfred 1.3.1: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
 >
-> **Clinical profile, all versions up to Butler 1.2.0 and Alfred 1.3.0: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
->
-> **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.0.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
+> **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.1.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
+
+## Butler 1.2.1 and Alfred 1.3.1 (2026-12-26)
+
+### Security
+- **Files outside your project.** A saved version from a shared folder (`butler clone` or `butler pull`) or a project someone gave you could put files outside your project or inside the hidden `.butler` folder. This could happen just by switching branches. `butler pull` could also replace existing files. The programs now refuse the version and name the unsafe path before changing your project files. A refused `butler pull` may leave fetched packs and remote names inside `.butler`.
+- **Comparing versions.** A project could choose a program to read PDFs and run it without asking you. An add-on reader could still run after its files changed because your approval covered only its description. Butler and Alfred now ignore the project's PDF program setting and check every file in an approved reader's folder.
+
+### What to do after updating
+- If you used a folder you do not trust, check beside and above your project folder for unfamiliar or changed files. Do not open unfamiliar files. Restore changed files from a trusted backup. **If you already compared versions in a project you do not trust, run a virus check now.**
+- If you set the PDF program in a project, set it in your own user settings instead: `butler config set --global adapters.pdftotext <path>`. Use the path to a program you trust.
+- Old approvals for add-on readers (external adapters) no longer count. Check the reader's files and approve it again only if you trust it: `butler adapters trust <reader>`. Repeat this if a file is added, changed, removed or renamed.
 
 ## Butler 1.2.0 and Alfred 1.3.0 (2026-12-24)
 

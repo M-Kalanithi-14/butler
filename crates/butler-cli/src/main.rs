@@ -792,8 +792,7 @@ fn commit_json(id: &butler_types::ObjectId, c: &butler_types::Commit) -> Value {
            "date": date(c.time, c.tz_offset_min), "message": c.message})
 }
 
-fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
-    let mut warnings = vec![];
+fn run(cli: &Cli, warnings: &mut Vec<String>) -> Result<(Value, String), Error> {
     let (v, text) = match &cli.cmd {
         Cmd::Init { path } => {
             let p = path
@@ -801,7 +800,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                 .or_else(|| cli.repo.clone())
                 .unwrap_or_else(|| ".".into());
             let (r, w) = Repo::init(&p)?;
-            warnings = w;
+            *warnings = w;
             (
                 json!({"root": r.root.display().to_string(), "branch": "main", "device_id": r.config.core.device_id}),
                 format!("Made a repository in {}", r.root.display()),
@@ -824,6 +823,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                         "--amend replaces the whole latest version; leave out the paths".into(),
                     ));
                 }
+                warnings.extend(r.pdf_setting_warning()?);
                 r.amend(message.as_deref(), None)?
             } else {
                 let m = message.as_deref().ok_or_else(|| {
@@ -838,7 +838,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                     deid_override.as_deref(),
                 )?
             };
-            warnings = res.warnings.clone();
+            warnings.extend(res.warnings.iter().cloned());
             let mut text = format!(
                 "[{}] {} files, {} new objects",
                 &res.id[..12],
@@ -922,7 +922,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                         if !nd.is_empty() {
                             println!("{nd}");
                         }
-                        for w in &warnings {
+                        for w in warnings.iter() {
                             eprintln!("warning: {w}");
                         }
                         std::process::exit(0);
@@ -931,7 +931,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                 }
                 "html" => {
                     println!("{}", butler_core::render_html(&files));
-                    for w in &warnings {
+                    for w in warnings.iter() {
                         eprintln!("warning: {w}");
                     }
                     std::process::exit(0);
@@ -1095,6 +1095,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
             let r = repo(cli)?;
             let st = r.status(*ignored)?;
             warnings.extend(r.unfinished_note());
+            warnings.extend(r.pdf_setting_warning()?);
             let mut lines = vec![format!("On branch {}", st.branch)];
             if st.is_clean() {
                 lines.push("Nothing changed.".into());
@@ -1154,6 +1155,12 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
             ConfigCmd::Get { key } => {
                 let r = repo(cli)?;
                 let v = r.config_get(key)?.ok_or_else(|| {
+                    if key == "adapters.pdftotext" {
+                        return Error::User(format!(
+                            "No user PDF program is set. Use: {}",
+                            Repo::PDF_COMMAND
+                        ));
+                    }
                     Error::User(format!(
                         "'{key}' is not set; set it with `butler config set {key} <value>`"
                     ))
@@ -1168,9 +1175,9 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                     .ancestors()
                     .any(|d| d.join(".butler").join("FORMAT").is_file());
                 if *global && cli.repo.is_none() && !in_project {
-                    warnings = butler_core::user_config_set(key, value)?;
+                    *warnings = butler_core::user_config_set(key, value)?;
                 } else {
-                    warnings = repo(cli)?.config_set(key, value, *global)?;
+                    *warnings = repo(cli)?.config_set(key, value, *global)?;
                 }
                 (json!({"key": key, "value": value}), String::new())
             }
@@ -1377,7 +1384,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
             carry,
         } => {
             let r = repo(cli)?;
-            warnings = r.switch(name, *create, *carry)?;
+            *warnings = r.switch(name, *create, *carry)?;
             (json!({"branch": name}), format!("Switched to {name}"))
         }
         Cmd::Merge {
@@ -1398,8 +1405,9 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                         "name the branch to merge, for example `butler merge draft-2`".into(),
                     )
                 })?;
-                let m = r.merge(b, message.as_deref())?;
-                warnings = m.notes.clone();
+                let mut m = r.merge(b, message.as_deref())?;
+                *warnings = m.notes.clone();
+                m.notes.retain(|note| !note.ends_with(Repo::PDF_COMMAND));
                 match m.outcome {
                     "conflicts" => {
                         let mut t = format!("Merge stopped: {} conflict(s).\n", m.conflicts.len());
@@ -1731,16 +1739,28 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
         Cmd::Watch { interval } => {
             let r = repo(cli)?;
             let engine = r.engine("butler watch")?;
-            println!(
-                "Watching {}; saving after {interval} s without edits. Stop with Ctrl-C.",
-                r.root.display()
-            );
+            let warning = r.pdf_setting_warning()?;
+            if cli.json {
+                warnings.extend(warning);
+            } else {
+                if let Some(w) = warning {
+                    eprintln!("warning: {w}");
+                }
+                println!(
+                    "Watching {}; saving after {interval} s without edits. Stop with Ctrl-C.",
+                    r.root.display()
+                );
+            }
             let stop = std::sync::atomic::AtomicBool::new(false);
             engine.watch(
                 std::time::Duration::from_secs(*interval),
                 std::time::Duration::from_millis(500),
                 &stop,
-                &mut |m| println!("{m}"),
+                &mut |m| {
+                    if !cli.json {
+                        println!("{m}");
+                    }
+                },
             )?;
             (json!({}), String::new())
         }
@@ -1768,7 +1788,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                 cwd
             };
             let x = r.run(command, inputs, outputs, message.as_deref(), *shell, &cwd)?;
-            warnings = x.warnings.clone();
+            *warnings = x.warnings.clone();
             let t = format!(
                 "[{}] exit {}, {} output file(s)",
                 &x.commit[..12],
@@ -1785,7 +1805,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
         Cmd::Rerun { rev } => {
             let r = repo(cli)?;
             let x = r.rerun(rev.as_deref().unwrap_or("HEAD"))?;
-            warnings = x.warnings.clone();
+            *warnings = x.warnings.clone();
             let t = x
                 .outputs
                 .iter()
@@ -1880,13 +1900,13 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
         Cmd::Pull { remote } => {
             let r = repo(cli)?;
             let p = r.pull(remote.as_deref())?;
-            warnings = p.warnings.clone();
+            *warnings = p.warnings.clone();
             let t = p.steps.join("\n");
             (serde_json::to_value(&p).unwrap_or_default(), t)
         }
         Cmd::Clone { folder, dest } => {
             let (r, p, w) = Repo::clone_from(folder, dest)?;
-            warnings = w;
+            *warnings = w;
             (
                 json!({"root": r.root.display().to_string(), "pull": p}),
                 format!("Cloned into {}", r.root.display()),
@@ -1969,7 +1989,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
         } => {
             let r = repo(cli)?;
             let m = r.revert(rev, paths, message.as_deref(), reason.as_deref())?;
-            undo_done(m, "Revert", "")?
+            undo_done(m, "Revert", "", cli.json.then_some(warnings))?
         }
         Cmd::Pick {
             rev,
@@ -1979,7 +1999,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
         } => {
             let r = repo(cli)?;
             let m = r.cherry_pick(rev, paths, message.as_deref(), reason.as_deref())?;
-            undo_done(m, "Pick", "")?
+            undo_done(m, "Pick", "", cli.json.then_some(warnings))?
         }
         Cmd::Stash { action, message } => {
             let r = repo(cli)?;
@@ -2015,6 +2035,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                         m,
                         "Stash pop",
                         " The stash is kept until then; run `butler stash drop` once done.",
+                        cli.json.then_some(warnings),
                     )?
                 }
                 StashCmd::Drop { n, id } => {
@@ -2155,7 +2176,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                 paths.clone()
             };
             let (done, w) = r.restore(&paths, rev.as_deref(), to.as_deref(), *force)?;
-            warnings = w;
+            *warnings = w;
             let text = format!("Restored {} file(s)", done.len());
             (json!({"restored": done}), text)
         }
@@ -2175,7 +2196,6 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                     None => (
                         json!({"discarded": false, "nothing_to_do": true}),
                         "Nothing to recover: no change was stopped part-way.".to_string(),
-                        warnings,
                     ),
                     Some(d) => (
                         json!({"discarded": true, "moved_to": d.moved_to, "kept_folders": d.kept_folders, "note": d.note}),
@@ -2187,7 +2207,6 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
                                 "Butler works again; look at the folder with `butler status`."
                             )
                         ),
-                        warnings,
                     ),
                 });
             }
@@ -2254,7 +2273,7 @@ fn run(cli: &Cli) -> Result<(Value, String, Vec<String>), Error> {
             )
         }
     };
-    Ok((v, text, warnings))
+    Ok((v, text))
 }
 
 fn main() {
@@ -2272,9 +2291,10 @@ fn main() {
 fn real_main() {
     let cli = Cli::parse();
     let skip_check = cli.json || matches!(cli.cmd, Cmd::Update { .. });
-    let notice = update::start_auto_check(skip_check, cli.repo.as_deref());
-    let exit_code = match run(&cli) {
-        Ok((mut v, text, warnings)) => {
+    let notice = update::start_auto_check(skip_check);
+    let mut warnings = vec![];
+    let exit_code = match run(&cli, &mut warnings) {
+        Ok((mut v, text)) => {
             if cli.json {
                 v["warnings"] = json!(warnings);
                 println!("{v}");
@@ -2289,13 +2309,18 @@ fn real_main() {
             None
         }
         Err(e) => {
+            let mut seen = std::collections::HashSet::new();
+            let warnings: Vec<_> = warnings.iter().filter(|w| seen.insert(*w)).collect();
             if cli.json {
                 println!(
                     "{}",
-                    json!({"error": e.to_string(), "exit_code": e.exit_code(), "warnings": []})
+                    json!({"error": e.to_string(), "exit_code": e.exit_code(), "warnings": warnings})
                 );
             } else {
                 eprintln!("error: {e}");
+                for w in warnings {
+                    eprintln!("warning: {w}");
+                }
             }
             Some(e.exit_code())
         }
@@ -2373,6 +2398,7 @@ fn undo_done(
     m: butler_core::MergeResult,
     verb: &str,
     tail: &str,
+    json_warnings: Option<&mut Vec<String>>,
 ) -> Result<(Value, String), Error> {
     if m.outcome == "conflicts" {
         let mut t = format!("{verb} stopped: {} conflict(s).\n", m.conflicts.len());
@@ -2383,6 +2409,13 @@ fn undo_done(
             }
         }
         t += "Open both files, combine by hand, then run `butler resolve <path>` for each. Then run `butler commit -m \"...\"`. To give up, run `butler merge --abort`.";
+        if let Some(warnings) = json_warnings {
+            warnings.extend(m.notes);
+        } else {
+            for note in &m.notes {
+                t += &format!("\nnote: {note}");
+            }
+        }
         return Err(Error::Conflict(format!("{t}{tail}")));
     }
     let text = match &m.commit {

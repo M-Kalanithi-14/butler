@@ -377,13 +377,17 @@ impl Repo {
         })
     }
 
-    /// The repository lock for a command that changes things: refused while a stopped change is waiting for
-    /// `butler recover` (we hold the lock, so no live command is working), and leftover keep folders go.
-    pub(crate) fn lock_clean(&self) -> Result<RepoLock> {
-        let l = self.store.lock()?;
+    /// Lock and refuse a stopped change without cleaning up until stored paths have been checked.
+    pub(crate) fn lock_for_preflight(&self) -> Result<RepoLock> {
+        let lock = self.store.lock()?;
         if let Some(e) = self.stopped_error() {
             return Err(e);
         }
+        Ok(lock)
+    }
+
+    /// Drop leftovers only after preflight, still holding the same repository lock.
+    pub(crate) fn clean_locked(&self, _lock: &RepoLock) {
         self.clear_skipped();
         for f in ["apply.complete", "apply.progress", "apply.journal.new"] {
             let _ = fs::remove_file(self.store.root.join("tmp").join(f));
@@ -399,7 +403,13 @@ impl Repo {
                 let _ = fs::remove_dir_all(e.path());
             }
         }
-        Ok(l)
+    }
+
+    /// Commands with no separate preflight can clean up as soon as they hold the lock.
+    pub(crate) fn lock_clean(&self) -> Result<RepoLock> {
+        let lock = self.lock_for_preflight()?;
+        self.clean_locked(&lock);
+        Ok(lock)
     }
 
     /// For commands that look at the folder before they lock: refuse when a stopped change waits and no live
@@ -808,7 +818,10 @@ impl Repo {
                 continue;
             }
             // (and a Windows short name of one, such as git~2)
-            if links::refuse_reserved(&self.root.join(&op.path), &op.path).is_err() {
+            // (a path that leaves the project is refused below, as an unsafe entry, not left alone)
+            if !links::leaves_project(&op.path)
+                && links::refuse_reserved(&self.root.join(&op.path), &op.path).is_err()
+            {
                 out.left_alone += 1;
                 let _ = writeln!(log, "{}", op.i);
                 continue;

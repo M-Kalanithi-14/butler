@@ -190,7 +190,18 @@ let statusSig = '';
 // An error of `status` stays in Changes until status works again, and "Nothing has changed" and Save are not shown
 // meanwhile. Its text is set only when it changes, so a screen reader hears it once, not at every poll.
 let statusErr = '';
+function showStatusWarnings(warnings = []) {
+  const box = $('status-warn'), text = warnings.join(' ');
+  if (box.textContent !== text) box.textContent = text;
+  box.hidden = !text;
+}
+// A save or comparison can return the same PDF warning already visible in Changes.
+function extraWarnings(warnings = []) {
+  const shown = state.view === 'changes' ? $('status-warn').textContent : '';
+  return warnings.filter((w) => w !== shown);
+}
 function showStatusError(e) {
+  showStatusWarnings();
   const msg = `${state.T['error.prefix'] || ''} ${e}`.trim();
   const box = $('status-err');
   if (msg !== statusErr) box.textContent = msg;
@@ -212,6 +223,7 @@ function clearStatusError() {
 function showClosing(text) { const n = $('closing-note'); n.textContent = text; n.hidden = false; }
 function paintStatus(st) {
   clearStatusError();
+  showStatusWarnings(st.warnings);
   statusSig = JSON.stringify([st, state.lang, state.file]);
   const ul = $('status');
   // a new list keeps the focus on the row with the same path, and the scroll position
@@ -668,10 +680,9 @@ async function showBlame() {
 const outcomeText = (o) => state.T[`outcome.${o}`] || o;
 const withNotes = (msg, r) => [msg, ...(r.notes || []), ...(r.warnings || [])].join(' ');
 async function afterVersionCommand(t, r) {
+  if (t.here()) await refresh();
+  if (t.here() && r.conflicts.length) await showMerge(null);
   t.say(withNotes(`${state.T['version.done']} ${outcomeText(r.outcome)}`, r));
-  if (!t.here()) return;
-  await refresh();
-  if (r.conflicts.length) await showMerge(null);
 }
 
 // Edits the message of the version that was shown (`id`); the backend refuses if that is no longer the latest one.
@@ -730,12 +741,15 @@ async function showMerge(branch) {
   const op = begin('merge');
   const inProgress = (await op.call('status')).conflicted.length > 0;
   if (!op.live()) return;
+  let warnings = [];
   $('merge-branch').textContent = state.mergeBranch && branch !== null ? `${state.T['merge.title']}: ${state.mergeBranch}` : '';
   $('merge-preview-box').hidden = $('merge-start-row').hidden = inProgress;
   $('merge-conflict-box').hidden = !inProgress;
   if (!inProgress) {
-    const files = await op.call('merge_preview', { branch: state.mergeBranch });
+    const preview = await op.call('merge_preview', { branch: state.mergeBranch });
     if (!op.live()) return;
+    const files = preview.files;
+    warnings = preview.warnings;
     $('merge-none').hidden = files.length > 0;
     const ul = $('merge-files'); ul.replaceChildren();
     for (const f of files) {
@@ -746,7 +760,9 @@ async function showMerge(branch) {
   }
   $('merge-msg').value = state.mergeBranch ? `${state.T['merge.title']} ${state.mergeBranch}` : state.T['merge.title'];
   await showView('merge');
+  if (!op.live()) return;
   if (inProgress) await renderConflicts();
+  else $('notice').textContent = warnings.join(' ');
 }
 
 async function renderConflicts() {
@@ -766,6 +782,7 @@ async function showSide(path) {
   const op = begin('side');
   const d = await op.call('merge_sides', { path, lang: state.lang });
   if (!op.live() || state.mergeFile !== path) return;
+  $('notice').textContent = d.warnings.join(' ');
   $('merge-file').textContent = path;
   $('keep-mine').onclick = guard(() => resolveFile(path, 'keep_mine', op.repo));
   $('keep-theirs').onclick = guard(() => resolveFile(path, 'keep_theirs', op.repo));
@@ -787,12 +804,12 @@ function resolveFile(path, mode, owner) {
 }
 
 async function leaveMerge(t, text) {
+  if (t.here()) {
+    state.mergeFile = null;
+    await refresh();
+    if (t.here()) await showView('branches');
+  }
   t.say(text);
-  if (!t.here()) return;
-  state.mergeFile = null;
-  await refresh();
-  await showBranches();
-  await showView('branches');
 }
 
 // ---- A stopped change (SPEC-004 FR-17 follow-up): the banner offers the way out ------------------------------------
@@ -1038,6 +1055,7 @@ async function lookAutosave() {
   const i = state.as.sel, op = begin('as-diff');
   const d = await op.call('autosave_diff', { id: i.id, lang: state.lang });
   if (!op.live() || !state.as.sel || state.as.sel.id !== i.id) return;
+  $('notice').textContent = (d.warnings || []).join(' ');
   $('as-diff').srcdoc = withScheme(d.html);
   $('as-diff').hidden = false;
   $('as-diff').scrollIntoView({ block: 'nearest' });
@@ -1078,6 +1096,7 @@ async function showBringCounts(id) {
   const op = begin('as-preview');
   const c = await op.call('autosave_preview', { id }).catch(() => null);
   if (!op.live() || !c || state.as.mode !== 'bring' || !state.as.sel || state.as.sel.id !== id) return;
+  $('notice').textContent = c.warnings.join(' ');
   const same = !c.replaced && !c.put_back && !c.removed;
   $('as-panel-counts').textContent = same ? state.T['autosaves.bring_same'] : fill('autosaves.bring_counts', { m: c.replaced, d: c.put_back, a: c.removed });
   $('as-panel-counts').hidden = false;
@@ -1158,6 +1177,7 @@ async function pickFile(path, rev, from) {
   try {
     const d = await op.call('diff', rev ? { rev, path, lang: state.lang } : { path, lang: state.lang });
     if (!op.live()) return;
+    $('notice').textContent = extraWarnings(d.warnings).join(' ');
     $('diff').srcdoc = withScheme(d.html);
   } catch (e) { if (!op.live()) return; $('diff').srcdoc = ''; problems.push(String(e)); }
   let hist = [];
@@ -1528,14 +1548,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     // the text stays in the dialog until the save worked; a refused save (also another branch) keeps it
     const clear = () => { $('msg').value = ''; $('reason').value = ''; };
     return act('commit', async (t) => {
-      try { await t.call('commit', { message, reason, branch }); } catch (e) {
+      let r;
+      try { r = await t.call('commit', { message, reason, branch }); } catch (e) {
         if (/nothing to commit/.test(String(e))) { clear(); return t.say(state.T['commit.nothing']); } // a clean folder is not an error for a beginner
         if (t.here()) await refresh(); // a branch changed from outside shows now, so the next save goes to it
         throw e;
       }
       clear();
-      t.say(state.T['commit.saved']);
       if (t.here()) await refresh();
+      t.say(withNotes(state.T['commit.saved'], t.here() ? { ...r, warnings: extraWarnings(r.warnings) } : r));
     });
   });
   $('copy').onclick = guard(() => restore('copy'));
@@ -1581,16 +1602,20 @@ window.addEventListener('DOMContentLoaded', async () => {
     const branch = state.mergeBranch, message = $('merge-msg').value.trim();
     return act('merge', async (t) => {
       const r = await t.call('merge', { branch, message });
-      if (r.conflicts.length) { t.say(state.T['merge.conflicted']); if (t.here()) await showMerge(null); return; }
-      await leaveMerge(t, `${state.T['merge.done']} ${outcomeText(r.outcome)}`);
+      if (r.conflicts.length) {
+        if (t.here()) await showMerge(null);
+        return t.say(withNotes(state.T['merge.conflicted'], r));
+      }
+      await leaveMerge(t, withNotes(`${state.T['merge.done']} ${outcomeText(r.outcome)}`, r));
     });
   });
   $('merge-back').onclick = guard(() => showView('branches'));
   $('merge-finish').onclick = guard(() => {
     const message = $('merge-msg').value.trim(), branch = $('bar-branch').textContent;
     return act('merge_finish', async (t) => {
-      try { await t.call('commit', { message, branch }); } catch (e) { if (t.here()) await refresh(); throw e; } // another branch by now: show it
-      await leaveMerge(t, state.T['merge.done']);
+      let r;
+      try { r = await t.call('commit', { message, branch }); } catch (e) { if (t.here()) await refresh(); throw e; } // another branch by now: show it
+      await leaveMerge(t, withNotes(state.T['merge.done'], r));
     });
   });
   $('merge-cancel').onclick = guard(() => askThen(state.T['merge.cancel_confirm'], () => act('merge_cancel', async (t) => {

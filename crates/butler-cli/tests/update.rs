@@ -185,6 +185,20 @@ fn auto_check_prints_notice_for_newer_version() {
         err.contains("Butler 9.9.9 is available. Run `butler update`."),
         "{err}"
     );
+    // Only the user's settings may turn notices off, including the legacy setting.
+    let project = repo.join(".butler/config.toml");
+    let original = std::fs::read_to_string(&project).unwrap();
+    std::fs::write(
+        project,
+        format!("{original}\n[update]\nauto_check = false\n"),
+    )
+    .unwrap();
+    let url = check_server(&k, Duration::ZERO, NEWER);
+    let out = run(
+        butler(exe, &url, &cfg, &k),
+        &["--repo", repo.to_str().unwrap(), "status"],
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Butler 9.9.9 is available"));
 }
 
 #[test]

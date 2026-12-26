@@ -8,18 +8,21 @@
   --note:#2f5478;--note-bg:#e5ecf3;--note-line:#a9bfd4;
   --care:#9a3a12;--care-bg:#f8e7de;--care-line:#e0b09c;
   --mark:rgba(180,66,31,.2);--code-on:rgba(31,27,22,.07);
+  --inline-code:var(--raised);
 }
 [data-theme=dark]{
   --tip:#93d3a8;--tip-bg:#0c1a12;--tip-line:#3d5e49;
   --note:#a3c4e8;--note-bg:#0b1622;--note-line:#3d5670;
   --care:#f2ad94;--care-bg:#240f0a;--care-line:#7a3a2a;
-  --mark:rgba(232,128,92,.3);--code-on:rgba(255,255,255,.1);
+  --mark:rgba(232,128,92,.3);--code-on:var(--inline-code);
+  --inline-code:#363636;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme]){
   --tip:#93d3a8;--tip-bg:#0c1a12;--tip-line:#3d5e49;
   --note:#a3c4e8;--note-bg:#0b1622;--note-line:#3d5670;
   --care:#f2ad94;--care-bg:#240f0a;--care-line:#7a3a2a;
-  --mark:rgba(232,128,92,.3);--code-on:rgba(255,255,255,.1);
+  --mark:rgba(232,128,92,.3);--code-on:var(--inline-code);
+  --inline-code:#363636;
 }}
 .g{
   --bar:56px;
@@ -138,8 +141,9 @@ html{scroll-padding-top:calc(56px + 16px)}
 .doc a:hover{text-decoration-color:var(--accent);text-decoration-thickness:2px}
 .doc .headerlink{margin-left:8px;color:var(--text-3);text-decoration:none;font-weight:400;opacity:0}
 .doc :is(h2,h3):hover .headerlink,.doc .headerlink:focus-visible{opacity:1}
-.doc code{padding:1px 5px;border-radius:5px;background:var(--raised);font-size:.86em;overflow-wrap:anywhere}
+.doc code{padding:1px 5px;border-radius:5px;background:var(--inline-code);font-size:.86em;overflow-wrap:anywhere}
 .doc code.nw{white-space:nowrap;overflow-wrap:normal}
+@media (max-width:480px){.doc code.nw{white-space:normal;overflow-wrap:anywhere}}
 .doc pre code{padding:0;background:none;white-space:pre;overflow-wrap:normal;font-size:inherit}
 .doc hr{margin:32px 0;border:0;border-top:1px solid var(--line)}
 .doc blockquote{margin:20px 0;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--text-2)}
@@ -147,7 +151,8 @@ html{scroll-padding-top:calc(56px + 16px)}
 .doc blockquote.notice{padding:12px 16px;border:1px solid var(--line-strong);border-radius:8px;background:var(--raised);color:var(--text)}
 .doc blockquote.notice p{margin:0}
 
-/* tables scroll inside their own box */
+/* Keep columns aligned and make horizontal scrolling apparent in both themes. */
+.g pre,.tablewrap{scrollbar-width:thin;scrollbar-color:var(--text-3) var(--raised)}
 .tablewrap{margin:20px 0;overflow-x:auto}
 .tablewrap table{border-collapse:collapse;width:100%;font-size:15px;line-height:22px}
 .tablewrap th,.tablewrap td{padding:10px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
@@ -159,17 +164,17 @@ html{scroll-padding-top:calc(56px + 16px)}
 .tablewrap td:first-child{min-width:0}
 
 /* code */
-.cmd{margin:20px 0;border-radius:12px;background:var(--term);color:var(--term-text);overflow:hidden}
-.cmd-h{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;padding:2px 8px 2px 16px;border-bottom:1px solid rgba(255,255,255,.14);font:500 13px/18px var(--sans);letter-spacing:0;color:var(--term-muted)}
+.cmd{margin:20px 0;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);overflow:hidden}
+.cmd-h{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;padding:2px 8px 2px 16px;border-bottom:1px solid var(--line);background:var(--raised);font:500 13px/18px var(--sans);letter-spacing:0;color:var(--text-2)}
 .cmd.out .cmd-h{min-height:32px}
-.cmd pre,.doc>pre,.tabpanel>pre,.callout pre{margin:0;padding:14px 16px;overflow-x:auto;font:400 14px/22px var(--mono);color:var(--term-text);background:var(--term)}
-.doc>pre,.tabpanel>pre{margin:20px 0;border-radius:12px}
-.cmd.out pre{color:var(--term-muted)}
-.ccopy{display:none;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid rgba(255,255,255,.22);border-radius:6px;background:transparent;color:var(--term-text);font:500 12px/16px var(--sans);text-transform:none;letter-spacing:0;cursor:pointer}
+.cmd pre,.doc>pre,.tabpanel>pre,.callout pre{margin:0;padding:14px 16px;overflow-x:auto;font:400 14px/22px var(--mono);color:var(--text);background:var(--card)}
+.doc>pre,.tabpanel>pre{margin:20px 0;border:1px solid var(--line);border-radius:12px}
+.cmd.out pre{color:var(--text-2)}
+.ccopy{display:none;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--card);color:var(--text);font:500 12px/16px var(--sans);text-transform:none;letter-spacing:0;cursor:pointer}
 .js .ccopy{display:inline-flex}
-.ccopy:hover{border-color:var(--term-text)}
+.ccopy:hover{border-color:var(--text)}
 .ccopy svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.ccopy:focus-visible,.cmd pre:focus-visible{outline-color:#f2ad94}
+.ccopy:focus-visible,.cmd pre:focus-visible{outline-color:var(--accent);outline-offset:-2px}
 .jbox pre{max-height:min(28rem,70vh);overflow:auto}
 
 /* steps */
@@ -276,6 +281,11 @@ html[data-theme=dark] .shot .td{display:block}
 /* contrast: the small grey text on the home page ramp is kept; on the guide it is one step stronger */
 .g .side-ver,.g .tag,.g .chooser li small{color:var(--text-2)}
 
+@media (any-pointer:coarse),(max-width:960px){
+  /* Inline links need padding on the anchor itself, not just a taller line box. */
+  :where(.doc,.upd,.chooser,.ask) :is(li,p) a{padding-block:3px}
+  .upd li,.chooser .all,.g .ask,footer nav{line-height:24px}
+}
 @media (max-width:759.98px){
   .doc{font-size:16px;line-height:26px}
   .doc h2{font-size:23px}

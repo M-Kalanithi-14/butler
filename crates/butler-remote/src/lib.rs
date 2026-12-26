@@ -69,12 +69,34 @@ fn is_device(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// A project's settings can come from another person. Check before using the id in a file name.
+pub fn check_device_id(device: &str) -> Result<()> {
+    if !is_device(device) {
+        return Err(Error::Policy(
+            "the project's core.device_id must have 32 digits or letters from a to f. Do not trust this project folder".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A Windows device name (`con`, `nul.txt`, `com1`): a file of that name is not a file there.
+fn dos_device(p: &str) -> bool {
+    let stem = p.split('.').next().unwrap_or("").to_ascii_uppercase();
+    ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+}
+
 /// Ref names the folder accepts. A cloud "conflict copy" such as `main (1)` fails this.
 fn valid_ref_name(s: &str) -> bool {
     !s.is_empty()
         && s.split('/').all(|p| {
             !p.is_empty()
                 && !p.starts_with('.')
+                && !p.ends_with('.')
+                && !p.ends_with(".lock")
+                && !dos_device(p)
                 && p.bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
         })
@@ -167,7 +189,8 @@ impl Transport for FolderRemote {
     }
 
     fn write_ref(&self, device: &str, name: &str, id: ObjectId) -> Result<()> {
-        if !is_device(device) || !valid_ref_name(name) {
+        check_device_id(device)?;
+        if !valid_ref_name(name) {
             return Err(Error::User(format!(
                 "cannot write ref '{name}' for device '{device}'"
             )));
@@ -264,6 +287,7 @@ impl Transport for FolderRemote {
     }
 
     fn lock_release(&self, rec: &LockRecord, by: &Owner, forced: bool) -> Result<()> {
+        check_device_id(&by.device)?;
         let h = self.root.join("locks-history");
         fs::create_dir_all(&h).map_err(io(&h))?;
         let now = std::time::SystemTime::now()
@@ -353,5 +377,101 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn lock_release_checks_the_device_before_making_history() {
+        let t = tempfile::tempdir().unwrap();
+        let r = FolderRemote::open_or_init(t.path()).unwrap();
+        let rec = LockRecord {
+            path: "draft.txt".into(),
+            owner: owner("a"),
+            time: 1,
+            branch: "main".into(),
+            note: String::new(),
+        };
+        r.lock_create(&rec).unwrap().unwrap();
+        let history = t.path().join("locks-history");
+        fs::remove_dir(&history).unwrap();
+        for device in ["sub/file", r"sub\file", "", &"g".repeat(32)] {
+            let mut by = owner("b");
+            by.device = device.into();
+            let err = r.lock_release(&rec, &by, true).unwrap_err().to_string();
+            assert!(err.contains("core.device_id"), "{err}");
+            assert!(!history.exists());
+            assert!(r.lock_read(&rec.path).unwrap().is_some());
+        }
+    }
+
+    /// FR-44 (f): a name from a shared folder cannot leave `refs/`, and is not a name that Windows reads as a device.
+    #[test]
+    fn harmful_ref_and_device_names_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let r = FolderRemote::open_or_init(&t.path().join("r")).unwrap();
+        let id = ObjectId::of("commit", b"x");
+        for name in [
+            "..",
+            "../x",
+            "branches/../../x",
+            "a\\b",
+            "..\\x",
+            "/x",
+            "C:/x",
+            "C:x",
+            "x:y",
+            "",
+            "a//b",
+            "x.lock",
+            "branches/x.lock",
+            "a.",
+            "branches/a.",
+            ".x",
+            "branches/.x",
+            "con",
+            "branches/NUL",
+            "aux.txt",
+            "com1",
+            "lpt9.x",
+            "a b",
+            "a\u{1b}b",
+            "a\0b",
+        ] {
+            assert!(!valid_ref_name(name), "{name:?}");
+            assert!(r.write_ref(&"a".repeat(32), name, id).is_err(), "{name:?}");
+        }
+        for name in [
+            "branches/main",
+            "tags/v1.0",
+            "milestones/a_b-c",
+            "reviews/x",
+            "branches/a/b",
+            "com10",
+            "lock",
+        ] {
+            assert!(valid_ref_name(name), "{name:?}");
+        }
+        for dev in [
+            "..",
+            "../..",
+            "/x",
+            "C:",
+            "a",
+            &"g".repeat(32),
+            &"a".repeat(31),
+            &format!("{}/x", "a".repeat(30)),
+        ] {
+            assert!(r.write_ref(dev, "branches/main", id).is_err(), "{dev:?}");
+        }
+        assert!(!t.path().join("x").exists() && !t.path().join("r/x").exists());
+        // a harmful name made by hand in the folder is only reported, never listed
+        let dev = t.path().join("r/refs").join("b".repeat(32));
+        fs::create_dir_all(dev.join("branches")).unwrap();
+        for n in ["x.lock", "main.lock"] {
+            fs::write(dev.join("branches").join(n), format!("{id}\n")).unwrap();
+        }
+        fs::create_dir_all(t.path().join("r/refs/..x")).unwrap();
+        let (refs, warns) = r.read_refs().unwrap();
+        assert!(refs.is_empty(), "{refs:?}");
+        assert!(!warns.is_empty());
     }
 }

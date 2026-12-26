@@ -173,13 +173,56 @@ fn long_name(p: &Path) -> Option<String> {
     None
 }
 
+/// FR-44: a stored path that is not a path inside the project: a part that is empty, `.` or `..`, a NUL, an absolute
+/// path, or a first part that is `.butler` in any spelling a disk may read as the same name. Windows also reads
+/// `\`, `:` (drive, stream) and a part of only dots or spaces as something else. A name that only one system
+/// reads in that way (`.Butler` on Linux) is refused on every system too; an honest user loses almost nothing.
+pub(crate) fn leaves_project(rel: &str) -> bool {
+    let win = cfg!(windows);
+    rel.is_empty()
+        || rel.contains('\0')
+        || (win && rel.contains(['\\', ':']))
+        || rel.split('/').any(|p| {
+            matches!(p, "" | "." | "..") || (win && p.trim_end_matches(['.', ' ']).is_empty())
+        })
+        || rel.split('/').next().is_some_and(butler_policy::butler_dir)
+}
+
+/// A plain name such as `a:b` or `a\b` may have come from Linux. Still refuse it, but distinguish
+/// it from a rooted path, traversal or a spelling of `.butler`, even with mixed separators.
+#[cfg(windows)]
+fn windows_name_only(rel: &str) -> bool {
+    let mut parts = rel.split(['/', '\\']);
+    if rel.contains('\0') || parts.next().is_some_and(butler_policy::butler_dir) {
+        return false;
+    }
+    for part in rel.split(['/', '\\']) {
+        if matches!(part, "" | "." | "..") || part.ends_with(':') {
+            return false;
+        }
+    }
+    rel.contains(['\\', ':'])
+}
+
 /// The second guard of FR-34: no write or removal of a path of another version control system, whatever the plan.
 /// `dest` is the place `rel` will have on disk. On Windows a part like `git~2` can be the short name of `.git`
 /// (or `butler~1` of `.butler`): where such a name exists on the disk, its real long name is asked for.
 pub(crate) fn refuse_reserved(dest: &Path, rel: &str) -> Result<()> {
+    let shown = Repo::names_text(&[rel.to_string()]); // a stranger's name: control characters as escapes
+    if leaves_project(rel) {
+        #[cfg(windows)]
+        if windows_name_only(rel) {
+            return Err(Error::Policy(format!(
+                "Windows cannot use the file name '{shown}'. Rename it on the original system and save a new version"
+            )));
+        }
+        return Err(Error::Policy(format!(
+            "'{shown}' would leave the project folder or enter .butler, the folder of Butler. Do not trust the folder, the remote or the version that holds this path"
+        )));
+    }
     let no = || {
         Error::Policy(format!(
-            "'{rel}' is a name that Butler never writes or removes (it belongs to another version control system, such as .git, or to Butler itself). Nothing was written to it. Do not trust the remote or the version that holds this path"
+            "'{shown}' is a name that Butler never writes or removes (it belongs to another version control system, such as .git, or to Butler itself). Nothing was written to it. Do not trust the remote or the version that holds this path"
         ))
     };
     if butler_policy::reserved(rel) {

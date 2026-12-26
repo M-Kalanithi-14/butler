@@ -33,7 +33,7 @@ fn python() -> Option<&'static str> {
 
 const GOOD: &str = r#"
 import sys, json, os
-open("ran.marker", "w").write("x")
+open("../pyt-ran.marker", "w").write("x")
 req = json.load(sys.stdin)
 if req["op"] == "extract":
     words = open(req["input_path"], encoding="utf-8").read().split()
@@ -80,14 +80,14 @@ fn a4_external_adapter_trust_valid_and_malformed() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(o.status.success() && err.contains("not trusted"), "{err}");
     assert!(
-        !d.join(".butler/adapters/pyt/ran.marker").exists(),
+        !d.join(".butler/adapters/pyt-ran.marker").exists(),
         "untrusted adapter ran"
     );
     assert!(ok(d, &user, &["adapters", "list"]).contains("NOT trusted"));
     // trusted: it runs and its changeset is shown
     ok(d, &user, &["adapters", "trust", "pyt"]);
     let out = ok(d, &user, &["diff", "--", "f.pyt"]);
-    assert!(d.join(".butler/adapters/pyt/ran.marker").exists());
+    assert!(d.join(".butler/adapters/pyt-ran.marker").exists());
     assert!(
         out.contains("modified f.pyt (pyt)") && out.contains("word=2"),
         "{out}"

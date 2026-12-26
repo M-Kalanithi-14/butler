@@ -228,6 +228,8 @@ When several files are new, each shows a short preview of about 20 changes. All 
 
 Butler reads only the start of a text or table file. For a new file of any other type above 20 MB, it shows the type and the size only.
 
+**PDF files.** Butler and Alfred need a separate program called `pdftotext` to compare the text in a PDF. If you need to tell them where to find it, see [config set](#config-set).
+
 To read a diff in a browser, save the html output to a file and open it: `butler diff --format html > diff.html`. This gives a correct file in PowerShell 7, `cmd` and other shells.
 
 Windows PowerShell 5.1 is different. There, `>` writes UTF-16 and spoils accented letters and symbols. Use `cmd /c "butler diff --format html > diff.html"`. Or set the encoding first: `[Console]::OutputEncoding = [Text.Encoding]::UTF8; butler diff --format html | Out-File -Encoding utf8 diff.html`.
@@ -1124,6 +1126,8 @@ Get other people's versions from a remote folder.
 
 **Read the answer.** `already up to date` means that nothing new came. Otherwise Butler says what it fetched.
 
+If Butler refuses a version because of a file path, your working files, branches and tags stay as they were. The data (packs) and names already fetched from the shared folder stay in `.butler`. Do not edit that folder. If Windows cannot use a name such as `a:b`, ask the sender to rename the file and save a new version.
+
 **Undo it.** Switch to an older version, or use `butler revert`, if you do not like what came.
 
 **Common mistakes.** Pulling from a folder you do not trust. See the warning on [Share your work with someone else](how-do-i.md#share-your-work-with-someone-else).
@@ -1406,6 +1410,10 @@ butler config set user.email "demo@example.org"
 ```
 
 These change this repository only. The `--global` form writes to your user configuration.
+
+**The program for PDF text.** You can set the path to `pdftotext` only in your own settings. If the project specifies a path, Butler and Alfred warn you and ignore it. `config get` and `config list` do not show the ignored path as your choice.
+
+To choose a copy of `pdftotext` you trust, use `butler config set --global adapters.pdftotext <path>`. Replace `<path>` with the full path to the program you installed outside the project. Put quotes round the path if it contains spaces. Butler refuses this setting without `--global`.
 
 #### config list
 
@@ -1905,15 +1913,15 @@ metadata: {"columns":2,"rows":2}
 
 #### adapters trust
 
-Approve an adapter that is stored in the repository, so Butler may run it. Adapters come from code, so trust only the ones you know.
+Give Butler permission to run a project's own comparison program (an adapter). Check the program and its files before you run this command. Only approve an adapter you trust.
 
-**When you need it.** A project has its own adapter and you know who made it.
+**When you need it.** You want to use a project adapter for the first time. If you approved it before Butler 1.2.1, you need to approve it again.
 
-**Read the answer.** Butler says that it trusts the adapter. Without one, it says there is no adapter of that name.
+**Read the answer.** Butler shows the command it will run and the number of files. It then says that it trusts the adapter. If it cannot find the adapter, it says so.
 
 **Undo it.** Delete the adapter in `.butler\adapters`.
 
-**Common mistakes.** Trusting code from someone you do not know. An adapter is a program.
+**Common mistakes.** Checking only the description. Your approval covers every file in the adapter's folder. If anyone adds, changes, removes or renames a file, Butler stops using the adapter. Check the files again before you give fresh approval. Butler refuses an adapter if its folder contains a symbolic link or a Windows folder link (junction).
 
 | Argument | What it does |
 | --- | --- |
@@ -1955,12 +1963,12 @@ butler update
 ```
 
 ```text
-Butler 1.2.0 is available (you have 1.1.0). Run `butler update` to install it.
+Butler 1.2.1 is available (you have 1.2.0). Run `butler update` to install it.
 ```
 
 ```text
-Install Butler 1.2.0? [y/N] y
-Updated Butler 1.1.0 to 1.2.0. Run `butler --version` to check.
+Install Butler 1.2.1? [y/N] y
+Updated Butler 1.2.0 to 1.2.1. Run `butler --version` to check.
 ```
 
 Butler downloads the new `butler.exe`, checks its SHA-256 and its signature, and only then replaces the running program. If either check fails, the update is refused and the installed version stays as it is. Run `butler --version` afterwards to confirm the new version.
@@ -1984,7 +1992,7 @@ copy /Y .butler-backup-<number>.exe butler.exe
 
 On macOS and Linux use `ls -a .butler-backup-*` and `cp .butler-backup-<number>.exe butler`.
 
-**Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If there is one, it prints one line when the command ends: ``Butler 1.2.0 is available. Run `butler update`.`` The check waits at most 3 seconds. It never delays or fails the command.
+**Start-up check.** Each time you run a command, Butler checks for a newer version in the background. If there is one, it prints one line when the command ends: ``Butler 1.2.1 is available. Run `butler update`.`` The check waits at most 3 seconds. It never delays or fails the command.
 
 It prints nothing in these cases: you use `--json`, the `CI` environment variable is set, or you run `butler update` itself.
 
@@ -2005,7 +2013,7 @@ For a copy in Program Files, `install` only downloads. It tells you to run `butl
 
 Nothing is checked or downloaded when the `CI` environment variable is set. Butler reads the choice from your user config only. So a shared folder cannot switch it on.
 
-The old setting `update.auto_check false` still means `off` when no `update.mode` is set. It is the same for Alfred.
+Butler and Alfred ignore `update.auto_check` in a project's settings. In your own settings, the old choice `update.auto_check false` still means `off` if you have not set `update.mode`. To turn off automatic checks for your account, run `butler config set --global update.mode off`.
 
 **Privacy.** A check sends only an HTTPS request for the update manifest, a small file on the project's website. It sends no identifiers, no version history and no telemetry. A file is downloaded only when you agree to install it.
 
