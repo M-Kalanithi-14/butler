@@ -797,14 +797,14 @@ impl Repo {
         renamed_ok: bool,
     ) -> Result<AutosaveRestore> {
         self.refuse_clinical()?;
-        let lock = self.lock_clean()?;
+        let lock = self.lock_for_preflight()?;
         self.restore_locked(&lock, id, paths, copy, false, renamed_ok)
     }
 
     /// Whether this autosave is of a renamed branch and could be restored here after a yes.
     pub fn autosave_renamed_ok(&self, id: &str) -> Result<bool> {
         self.refuse_clinical()?;
-        let chains = self.autosave_chains()?;
+        let chains = self.autosave_chains_for_restore()?;
         let f = self.find_autosave(&chains, id)?;
         self.renamed_here(&chains[f.chain].branch, &chains[f.chain].commits[f.index].1)
     }
@@ -946,13 +946,13 @@ impl Repo {
         strict: bool,
         renamed_ok: bool,
     ) -> Result<AutosaveRestore> {
-        let chains = self.autosave_chains()?;
+        let chains = self.autosave_chains_for_restore()?;
         let f = self.find_autosave(&chains, id)?;
         let branch = &chains[f.chain].branch;
         let target = self.files_of(&f.id)?;
         let sel = paths
             .iter()
-            .map(|p| norm_user_path(p))
+            .map(|p| norm_restore_path(p, &target))
             .collect::<Result<Vec<_>>>()?;
         let under = |k: &str| {
             sel.is_empty()
@@ -960,6 +960,35 @@ impl Repo {
                     .iter()
                     .any(|s| s.is_empty() || k == s || k.starts_with(&format!("{s}/")))
         };
+        // Check the version before cleaning tmp or creating even the parent of a copy.
+        let base = copy.unwrap_or(&self.root);
+        for k in target.keys() {
+            links::refuse_reserved(&base.join(k), k)?;
+            if under(k) {
+                k.split('/').try_for_each(check_component)?;
+            }
+        }
+        let head = if copy.is_none() {
+            match self.head_commit()? {
+                Some(h) => self.files_of(&h)?,
+                None => BTreeMap::new(),
+            }
+        } else {
+            BTreeMap::new()
+        };
+        self.vet_work_paths(head.keys())?;
+        self.clean_locked(lock);
+        // A lost kept-chain label can now be rebuilt without changing a refused project.
+        let known = self.kept_branches();
+        for ch in &chains {
+            if ch.kept
+                && !ch.branch.is_empty()
+                && !known.contains_key(&ch.tip)
+                && chain_ref(&ch.aref).0.is_none()
+            {
+                self.set_kept_branch(&ch.tip, &ch.branch);
+            }
+        }
         let mut out = AutosaveRestore {
             id: f.id.to_hex(),
             ..Default::default()
@@ -995,10 +1024,6 @@ impl Repo {
         self.sweep_restore_tmp();
         self.sweep_tmp();
         // plan: what differs from the folder now (ignored files are not walked, so never touched)
-        let head = match self.head_commit()? {
-            Some(h) => self.files_of(&h)?,
-            None => BTreeMap::new(),
-        };
         let ignore = butler_policy::Ignore::load(&self.root)?;
         let walked = walk::walk(&self.root, &ignore, &head)?;
         self.sweep_tmp();
@@ -1014,7 +1039,6 @@ impl Repo {
         }
         let (mut writes, mut removes) = (vec![], vec![]);
         for (k, l) in target.iter().filter(|(k, _)| under(k)) {
-            k.split('/').try_for_each(check_component)?;
             let parts: Vec<&str> = k.split('/').collect();
             let ignored = (1..=parts.len())
                 .any(|n| ignore.is_ignored(&parts[..n].join("/"), n < parts.len()));
@@ -1240,7 +1264,6 @@ impl Repo {
             fs::create_dir_all(dest).map_err(|e| Error::io(dest, e))?;
             self.check_case_clash(target.keys().filter(|k| under(k)), dest)?;
             for (k, l) in target.iter().filter(|(k, _)| under(k)) {
-                k.split('/').try_for_each(check_component)?;
                 let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
                 self.write_leaf(&dest.join(k), k, l, &m)?;
                 out.restored.push(k.clone());
@@ -1267,9 +1290,9 @@ impl Repo {
         message: Option<&str>,
     ) -> Result<CommitResult> {
         self.refuse_clinical()?;
-        let lock = self.lock_clean()?;
+        let lock = self.lock_for_preflight()?;
         {
-            let chains = self.autosave_chains()?;
+            let chains = self.autosave_chains_for_restore()?;
             let f = self.find_autosave(&chains, id)?;
             let same = match self.head_commit()? {
                 Some(h) => self.commit_obj(&h)?.tree == chains[f.chain].commits[f.index].1.tree,

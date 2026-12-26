@@ -118,13 +118,25 @@ impl Repo {
         paths: &[String],
         reason: Option<&str>,
     ) -> Result<MergeResult> {
-        let lock = self.lock_clean()?;
+        let lock = self.lock_for_preflight()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User("a merge is already in progress; finish it with `butler resolve` and `butler commit`, or run `butler merge --abort`".into()));
         }
         let ours = self
             .head_commit()?
             .ok_or_else(|| Error::User("no commits yet; there is nothing to change".into()))?;
+
+        let mut known = self.files_of(&ours)?;
+        known.extend(self.files_of(&theirs)?);
+        if let Some(b) = base {
+            known.extend(self.files_of(&b)?);
+        }
+        self.vet_work_paths(known.keys())?; // FR-44
+        let sel = paths
+            .iter()
+            .map(|p| norm_restore_path(p, &known))
+            .collect::<Result<Vec<_>>>()?;
+        self.clean_locked(&lock);
         if !self.status(false)?.is_clean() {
             return Err(Error::User(
                 "there are uncommitted changes; commit them or stash them first".into(),
@@ -132,15 +144,6 @@ impl Repo {
         }
         if self.is_clinical()? {
             self.check_reason(reason)?;
-        }
-        let sel = paths
-            .iter()
-            .map(|p| norm_user_path(p))
-            .collect::<Result<Vec<_>>>()?;
-        let mut known = self.files_of(&ours)?;
-        known.extend(self.files_of(&theirs)?);
-        if let Some(b) = base {
-            known.extend(self.files_of(&b)?);
         }
         for s in sel.iter().filter(|s| !s.is_empty()) {
             if !known
@@ -169,10 +172,12 @@ impl Repo {
         // one transaction: a stop or failure at any step puts the folder, the merge state and the refs back
         let (kind, id) = label.split_once(' ').unwrap_or((label, ""));
         let id = id.chars().take(8).collect::<String>();
+        let (reg, warnings) = self.registry()?;
+        notes.extend(warnings);
         let (merged, conflicts, done) =
             self.transact(kind, &id, &format!("The {kind} of {id}"), |tx| {
                 let (merged, conflicts) =
-                    self.three_way(tx, ours, theirs, base, label, msg, true, &sel)?;
+                    self.three_way(tx, &reg, ours, theirs, base, label, msg, true, &sel)?;
                 if !conflicts.is_empty() {
                     return Ok((merged, conflicts, None));
                 }
@@ -302,7 +307,7 @@ impl Repo {
 
     /// Put the working changes aside and bring the folder back to HEAD. FR-4.
     pub fn stash_push(&self, message: Option<&str>) -> Result<StashInfo> {
-        let lock = self.lock_clean()?;
+        let lock = self.lock_for_preflight()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User(
                 "a merge is in progress; finish it or run `butler merge --abort` before stashing"
@@ -312,6 +317,9 @@ impl Repo {
         let head = self
             .head_commit()?
             .ok_or_else(|| Error::User("no commits yet; commit once before stashing".into()))?;
+        let at_head = self.files_of(&head)?;
+        self.vet_work_paths(at_head.keys())?;
+        self.clean_locked(&lock);
         if self.status(false)?.is_clean() {
             return Err(Error::User("no local changes to stash".into()));
         }
@@ -340,7 +348,7 @@ impl Repo {
             let id = ObjectId::from_hex(&made.id)
                 .ok_or_else(|| Error::Internal("bad stash id".into()))?;
             // the folder goes back to HEAD: every file that differs is rewritten or removed
-            let (stashed, at_head) = (self.files_of(&id)?, self.files_of(&head)?);
+            let stashed = self.files_of(&id)?;
             let mut idx = Index::load(&self.store);
             let all: std::collections::BTreeSet<&String> =
                 stashed.keys().chain(at_head.keys()).collect();
@@ -378,7 +386,7 @@ impl Repo {
     /// Bring stash `n` back onto the working folder; the stash is dropped when that is clean. FR-4.
     /// With conflicts, the merge state stays: resolve, `butler commit`, then `butler stash drop`.
     pub fn stash_pop(&self, n: usize, id: Option<&str>) -> Result<MergeResult> {
-        let lock = self.lock_clean()?;
+        let lock = self.lock_for_preflight()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User(
                 "a merge is in progress; finish it or run `butler merge --abort` first".into(),
@@ -389,15 +397,19 @@ impl Repo {
         let ours = self.head_commit()?.ok_or_else(|| {
             Error::User("no commits yet; commit once before popping a stash".into())
         })?;
+        let base = co.parents.first().copied();
+        self.vet_work_paths(self.files_of(&id)?.keys())?;
+        self.vet_work_paths(self.files_of(&ours)?.keys())?;
+        self.clean_locked(&lock);
         if !self.status(false)?.is_clean() {
             return Err(Error::User(
                 "there are uncommitted changes; commit or stash them before popping a stash".into(),
             ));
         }
-        let base = co.parents.first().copied();
+        let (reg, mut notes) = self.registry()?;
         let (merged, conflicts) = self.transact("stash_pop", "", "The stash pop", |tx| {
             let (merged, conflicts) =
-                self.three_way(tx, ours, id, base, "stash", &co.message, true, &[])?;
+                self.three_way(tx, &reg, ours, id, base, "stash", &co.message, true, &[])?;
             if conflicts.is_empty() {
                 fault("stash_pop_after_write")?;
                 self.clear_merge_state()?;
@@ -406,9 +418,10 @@ impl Repo {
             }
             Ok((merged, conflicts))
         })?;
+        notes.extend(self.take_skipped());
         if !conflicts.is_empty() {
             let mut m = merge_conflicts(merged, conflicts);
-            m.notes.extend(self.take_skipped());
+            m.notes = notes;
             return Ok(m);
         }
         drop(lock);
@@ -417,7 +430,7 @@ impl Repo {
             commit: None,
             files_merged: merged,
             conflicts: vec![],
-            notes: self.take_skipped().into_iter().collect(),
+            notes,
         })
     }
 

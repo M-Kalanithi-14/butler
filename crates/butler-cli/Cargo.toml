@@ -11,10 +11,10 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
-butler-adapters = { version = "1.2.0", path = "../butler-adapters" }
-butler-core = { version = "1.2.0", path = "../butler-core" }
-butler-shell = { version = "1.2.0", path = "../butler-shell" }
-butler-types = { version = "1.2.0", path = "../butler-types" }
+butler-adapters = { version = "1.2.1", path = "../butler-adapters" }
+butler-core = { version = "1.2.1", path = "../butler-core" }
+butler-shell = { version = "1.2.1", path = "../butler-shell" }
+butler-types = { version = "1.2.1", path = "../butler-types" }
 clap = { version = "4.6.10", features = ["derive"] }
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
 harfrust = "0.15"

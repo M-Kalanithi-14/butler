@@ -353,6 +353,125 @@
   }
 })();
 
+// Enhance the native disclosures as a single dock. Only the heading is a drag surface:
+// the cards themselves still scroll, select text and open links normally.
+document.querySelectorAll('.warns').forEach(function (cards) {
+  var ids = Array.from(cards.children, function (c) { return c.dataset.warnId; });
+  var key = 'butler-warnings', saved = {};
+  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { /* storage unavailable */ }
+  var seen = new Set(Array.isArray(saved.seen) ? saved.seen : []);
+  var firstNew = ids.findIndex(function (id) { return !seen.has(id); });
+  var mini = saved.mini === true && firstNew < 0;
+  ids.forEach(function (id) { seen.add(id); });
+  var sides = ['top', 'right', 'bottom', 'left'];
+  var side = sides.includes(saved.side) ? saved.side : 'right';
+  var narrow = matchMedia('(width < 640px)');
+  var header = document.querySelector('body > header');
+  var dock = document.createElement('div');
+  dock.className = 'warn-dock';
+  dock.setAttribute('role', 'region');
+  dock.setAttribute('aria-label', 'Warnings');
+  dock.innerHTML = '<div class="warn-bar"><button type="button" class="warn-count" aria-controls="warnings"></button>' +
+    '<select aria-label="Move warnings to" title="Move warnings to"><option value="top">Top</option><option value="right">Right</option>' +
+    '<option value="bottom">Bottom</option><option value="left">Left</option></select>' +
+    '<button type="button" class="warn-min" aria-label="Minimise warnings"><span aria-hidden="true">−</span> Minimise</button></div>';
+  var count = dock.querySelector('.warn-count'), select = dock.querySelector('select'), min = dock.querySelector('.warn-min');
+  count.append(cards.querySelector('.warn-i').cloneNode(true), ids.length + (ids.length === 1 ? ' warning' : ' warnings'));
+  cards.id = 'warnings';
+  cards.before(dock);
+  dock.append(cards);
+
+  function save() {
+    try { localStorage.setItem(key, JSON.stringify({ side: side, mini: mini, seen: Array.from(seen) })); } catch (e) { /* page only */ }
+  }
+  function move(x, y) {
+    dock.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+  }
+  // If a page control crosses the tab, tuck the tab just inside it on the same side.
+  // Both edges can be busy at once, e.g. between two releases' download buttons.
+  function clearControls(x, y, atTop) {
+    var w = dock.offsetWidth, h = dock.offsetHeight;
+    var spans = [];
+    document.querySelectorAll('input,textarea,button,.btn,select,summary').forEach(function (c) {
+      if (dock.contains(c)) return;
+      var r = c.getBoundingClientRect();
+      if (r.right > x && r.left < x + w && r.bottom > top && r.top < innerHeight) spans.push(r);
+    });
+    spans.sort(function (a, b) { return atTop ? a.top - b.top : b.bottom - a.bottom; });
+    spans.forEach(function (r) {
+      if (r.bottom > y && r.top < y + h) y = atTop ? Math.ceil(r.bottom) + 4 : Math.floor(r.top) - h - 4;
+    });
+    return Math.max(top, Math.min(bottom, y));
+  }
+  var drag, moved, top, right, bottom;
+  function place(snap) {
+    dock.classList.toggle('warn-snap', snap === true);
+    var edge = narrow.matches && (side === 'left' || side === 'right') ? 'bottom' : side;
+    select.value = edge;
+    select.options[1].hidden = select.options[1].disabled = narrow.matches;
+    select.options[3].hidden = select.options[3].disabled = narrow.matches;
+    top = header.offsetHeight;
+    dock.style.setProperty('--warn-top', top + 'px');
+    right = document.documentElement.clientWidth - dock.offsetWidth;
+    bottom = window.innerHeight - dock.offsetHeight;
+    var x = edge === 'left' ? 0 : edge === 'right' ? right : right / 2;
+    var y = edge === 'top' ? top : edge === 'bottom' ? bottom : (top + bottom) / 2;
+    if (mini && narrow.matches) y = clearControls(x, y, edge === 'top');
+    move(x, y);
+  }
+  function render() {
+    dock.classList.toggle('warn-mini', mini);
+    count.setAttribute('aria-expanded', String(!mini));
+    count.title = mini ? 'Open warnings or drag to move' : 'Minimise warnings or drag to move';
+    place();
+    save();
+  }
+  function toggle(e) {
+    if (e.detail && moved && e.currentTarget === count) return;
+    mini = !mini;
+    render();
+    (mini ? count : min).focus({ preventScroll: true });
+  }
+  min.addEventListener('click', toggle);
+  count.addEventListener('click', toggle);
+  select.addEventListener('change', function () { side = select.value; place(true); save(); });
+  count.addEventListener('pointerdown', function (e) {
+    if (drag || e.button !== 0 || !e.isPrimary) return;
+    // Suppress native link dragging at the press point when the dock moves away.
+    e.preventDefault();
+    count.focus({ preventScroll: true });
+    count.setPointerCapture(e.pointerId);
+    moved = false;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: dock.getBoundingClientRect() };
+    dock.classList.remove('warn-snap');
+    move(drag.rect.left, drag.rect.top);
+  });
+  count.addEventListener('pointermove', function (e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 5) return;
+    moved = true;
+    move(Math.max(0, Math.min(right, drag.rect.left + dx)), Math.max(top, Math.min(bottom, drag.rect.top + dy)));
+  });
+  function finish(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    drag = null;
+    if (moved && e.type === 'pointerup') {
+      var distances = [e.clientY - top, narrow.matches ? Infinity : innerWidth - e.clientX,
+        innerHeight - e.clientY, narrow.matches ? Infinity : e.clientX];
+      side = sides[distances.indexOf(Math.min.apply(null, distances))];
+      save();
+    }
+    place(true);
+  }
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) { count.addEventListener(name, finish); });
+  window.addEventListener('resize', place);
+  window.addEventListener('scroll', function () { if (!drag && mini && narrow.matches) place(); });
+  new ResizeObserver(function () { if (!drag) place(); }).observe(dock);
+  render();
+  if (firstNew > 0) cards.scrollTop = cards.children[firstNew].offsetTop - cards.children[0].offsetTop;
+});
+
 // copy buttons for SHA-256 sums
 (function () {
   document.querySelectorAll('.copy[data-copy]').forEach(function (b) {

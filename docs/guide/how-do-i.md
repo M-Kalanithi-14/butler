@@ -281,9 +281,11 @@ A clone makes **one** local branch: the branch that was current in the backup. O
 
 <!-- /tabs -->
 
-> **Careful:** Clone and pull only from a place that you trust. Open a project folder only if it comes from a person that you trust. A harmful folder can place files outside your project folder. With `butler pull`, it can also replace files that are already there. Comparing versions in such a project can start a program that somebody else chose. The next versions of Butler and Alfred will repair this.
+> **Careful:** [Update](install.md#update) before you clone a project or open one that someone gave you. Even after updating, only use project folders and backups from people you know and trust.
 
 ## Share your work with someone else
+
+> **Careful:** Only pull from a shared folder you trust. Before Butler 1.2.1, `butler pull` could replace existing files outside your project or in the hidden `.butler` folder. In older versions of Butler and Alfred, even comparing files could start a program you had not chosen. If you compared files in a project you do not trust, run a virus check on your computer. See [What is new](whats-new.md).
 
 Both people use a shared folder, such as a network drive or a cloud folder, as the remote. Each person works in their own copy. Send with `push`, get with `pull`.
 

@@ -87,6 +87,10 @@ impl Repo {
     /// The tips of all autosave chains, without reading any commit. A tip held by two refs (a stop between
     /// the two steps of keeping a chain) is one head; the kept ref comes first and the other is in `dups`.
     pub(crate) fn autosave_heads(&self) -> Result<Vec<Head>> {
+        self.read_autosave_heads(true)
+    }
+
+    fn read_autosave_heads(&self, rebuild_kept: bool) -> Result<Vec<Head>> {
         let mut out: Vec<Head> = vec![];
         let mut at: HashMap<ObjectId, usize> = HashMap::new();
         let mut refs = self.autosave_ref_names()?;
@@ -131,7 +135,9 @@ impl Repo {
                             } else {
                                 format!("was: {b}")
                             };
-                            self.set_kept_branch(&tip, &label);
+                            if rebuild_kept {
+                                self.set_kept_branch(&tip, &label);
+                            }
                             label
                         }
                         _ => String::new(),
@@ -151,8 +157,17 @@ impl Repo {
     }
 
     pub(crate) fn autosave_chains(&self) -> Result<Vec<Chain>> {
+        self.read_autosave_chains(true)
+    }
+
+    /// Restore preflight must not rebuild `autosave.kept`, even when a branch label is missing.
+    pub(crate) fn autosave_chains_for_restore(&self) -> Result<Vec<Chain>> {
+        self.read_autosave_chains(false)
+    }
+
+    fn read_autosave_chains(&self, rebuild_kept: bool) -> Result<Vec<Chain>> {
         let mut out = vec![];
-        for h in self.autosave_heads()? {
+        for h in self.read_autosave_heads(rebuild_kept)? {
             let mut commits = vec![];
             let mut cur = Some(h.tip);
             while let Some(id) = cur {

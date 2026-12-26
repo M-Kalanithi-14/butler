@@ -85,7 +85,11 @@ impl Repo {
     fn lock_remote(&self) -> Result<Option<FolderRemote>> {
         let all = self.remotes()?;
         match all.get("origin").or_else(|| all.values().next()) {
-            Some(p) => Ok(Some(FolderRemote::open_or_init(Path::new(p))?)),
+            Some(p) => {
+                // Before creating the shared folder, recording a forced unlock or taking a lock.
+                butler_remote::check_device_id(&self.config.core.device_id)?;
+                Ok(Some(FolderRemote::open_or_init(Path::new(p))?))
+            }
             None => Ok(None),
         }
     }
@@ -248,7 +252,10 @@ impl Repo {
         let Ok(files) = self.files_of(&h) else { return };
         for (rel, l) in files {
             let p = self.root.join(&rel);
-            if l.kind != EntryKind::File || !links::here(&p, &rel).is_some_and(|m| m.is_file()) {
+            if l.kind != EntryKind::File
+                || links::refuse_reserved(&p, &rel).is_err() // FR-44: never a file outside the project
+                || !links::here(&p, &rel).is_some_and(|m| m.is_file())
+            {
                 continue;
             }
             if mine.iter().any(|m| m.path == rel) {

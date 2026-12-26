@@ -73,8 +73,7 @@ impl UpdateMode {
 }
 
 /// The update mode. It is read from the user config only: a folder's own config can never switch on a download or
-/// an installation. Unset means `notify`; the old `update.auto_check = false` (`auto_check`, as the caller read
-/// it, folder first) means `off` when no mode is set.
+/// an installation. Unset means `notify`; the user's old `update.auto_check = false` means `off` when no mode is set.
 pub fn update_mode(auto_check: Option<&str>) -> UpdateMode {
     user_config_get("update.mode")
         .ok()
@@ -169,20 +168,28 @@ pub fn user_config_path() -> Option<PathBuf> {
     base.map(|b| b.join("butler").join("config.toml"))
 }
 
-/// Approved external adapters: id -> manifest hash. Read from the user config only,
-/// so a cloned repository cannot approve its own code.
-pub(crate) fn user_trust() -> BTreeMap<String, String> {
-    let t = user_config_path()
-        .and_then(|p| read_table(&p).ok())
-        .unwrap_or_default();
-    get(&t, "adapters.trust")
+fn user_table() -> Result<Table> {
+    match user_config_path() {
+        Some(p) => read_table(&p),
+        None => Ok(Table::new()),
+    }
+}
+
+/// Both the PDF command and adapter approvals come exclusively from the user.
+pub(crate) fn user_adapters() -> Result<(String, BTreeMap<String, String>)> {
+    let t = user_table()?;
+    let pdf = get(&t, "adapters.pdftotext")
+        .and_then(T::as_str)
+        .unwrap_or("pdftotext");
+    let trust = get(&t, "adapters.trust")
         .and_then(|v| v.as_table())
         .map(|m| {
             m.iter()
                 .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    Ok((pdf.into(), trust))
 }
 
 fn read_table(p: &Path) -> Result<Table> {
@@ -207,11 +214,25 @@ fn merge(base: &mut Table, over: Table) {
 }
 
 fn effective(dir: &Path) -> Result<Table> {
-    let mut t = match user_config_path() {
-        Some(p) => read_table(&p)?,
-        None => Table::new(),
-    };
-    merge(&mut t, read_table(&dir.join("config.toml"))?);
+    let mut t = user_table()?;
+    // Do not let project values hide the user's program, approvals or update notices.
+    let mut project = read_table(&dir.join("config.toml"))?;
+    for (section, key) in [
+        ("adapters", "pdftotext"),
+        ("adapters", "trust"),
+        ("update", "auto_check"),
+        ("update", "mode"),
+    ] {
+        // `config list` also flattens quoted dotted keys to these names.
+        project.retain(|k, _| !k.split('.').take(2).eq([section, key]));
+        if let Some(table) = project.get_mut(section).and_then(T::as_table_mut) {
+            table.retain(|k, _| k.split('.').next() != Some(key));
+        } else {
+            // A scalar in place of the section would replace the whole user table.
+            project.remove(section);
+        }
+    }
+    merge(&mut t, project);
     Ok(t)
 }
 
@@ -275,6 +296,23 @@ impl Repo {
         }
     }
 
+    /// Report the ignored setting once per operation, even when no PDF is compared.
+    pub fn pdf_setting_warning(&self) -> Result<Option<String>> {
+        let path = self.config_file(false)?;
+        let table = read_table(&path)?;
+        let present =
+            get(&table, "adapters.pdftotext").is_some() || table.contains_key("adapters.pdftotext");
+        Ok(present.then(|| {
+            format!(
+                "Ignored the PDF program in {}. Only your settings can choose it. Use: {}",
+                path.display(),
+                Self::PDF_COMMAND
+            )
+        }))
+    }
+
+    pub const PDF_COMMAND: &str = "butler config set --global adapters.pdftotext <path>";
+
     pub fn config_get(&self, key: &str) -> Result<Option<String>> {
         Ok(get(&effective(&self.store.root)?, key).map(show))
     }
@@ -324,6 +362,12 @@ impl Repo {
 
     /// Set a key in the repository config, or the user config with `global`. Returns warnings.
     pub fn config_set(&self, key: &str, value: &str, global: bool) -> Result<Vec<String>> {
+        if !global && key == "adapters.pdftotext" {
+            return Err(Error::User(format!(
+                "Only your settings can choose the PDF program. Use: {}",
+                Self::PDF_COMMAND
+            )));
+        }
         let mut w = self.config_set_inner(key, value, global)?;
         if key == "profile.name" && value == "clinical" && !global {
             w.extend(self.autosaves_left_note()?);

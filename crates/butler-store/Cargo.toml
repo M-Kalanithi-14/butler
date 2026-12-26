@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 blake3 = "1.8.9"
-butler-types = { version = "1.2.0", path = "../butler-types" }
+butler-types = { version = "1.2.1", path = "../butler-types" }
 zstd = "0.14.5"
 
 [dev-dependencies]

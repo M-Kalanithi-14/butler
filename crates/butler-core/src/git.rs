@@ -125,11 +125,6 @@ impl Repo {
                 }
             }
         }
-        fs::create_dir_all(dest).map_err(|e| Error::io(dest, e))?;
-        git(dest, &["init", "-q"])?;
-        let lfs_dir = dest.join(".git").join("lfs");
-        let (attrs, _) = butler_policy::Attrs::load(&self.root)?;
-
         // parents before children
         let mut order = vec![];
         let mut seen: HashSet<ObjectId> = HashSet::new();
@@ -150,6 +145,13 @@ impl Repo {
             }
         }
 
+        for id in &order {
+            self.vet_version(id)?; // FR-44: no path that leaves the project goes into the Git repository
+        }
+        let (attrs, _) = butler_policy::Attrs::load(&self.root)?;
+        fs::create_dir_all(dest).map_err(|e| Error::io(dest, e))?;
+        git(dest, &["init", "-q"])?;
+        let lfs_dir = dest.join(".git").join("lfs");
         let mut child: Child = Command::new("git")
             .args(["fast-import", "--quiet"])
             .current_dir(dest)

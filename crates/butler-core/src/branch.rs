@@ -208,21 +208,38 @@ impl Repo {
     /// Change branch (SPEC §13). Refuses with uncommitted changes unless `carry`, and then only when the
     /// changes do not touch a file that differs between the two branches.
     pub fn switch(&self, name: &str, create: bool, carry: bool) -> Result<Vec<String>> {
-        self.refuse_stopped()?;
+        check_ref_name(name)?;
+        let lock = self.lock_for_preflight()?;
         if self.merge_state()?.is_some() {
             return Err(Error::User("a merge is in progress; finish it with `butler commit`, or run `butler merge --abort`".into()));
         }
-        let status = self.status(false)?;
-        let _l = self.lock_clean()?;
         let cur = self.head_commit()?;
         let r = format!("refs/branches/{name}");
-        if create {
-            check_ref_name(name)?;
-            if self.store.read_ref(&r)?.is_some() {
-                return Err(Error::User(format!(
-                    "branch '{name}' already exists; switch without --create"
-                )));
-            }
+        let target = self.store.read_ref(&r)?;
+        if create && target.is_some() {
+            return Err(Error::User(format!(
+                "branch '{name}' already exists; switch without --create"
+            )));
+        }
+        if !create && target.is_none() && cur.is_some() {
+            return Err(Error::User(format!(
+                "no branch '{name}'; see `butler branch`, or use --create"
+            )));
+        }
+        let fc = match cur {
+            Some(c) => self.files_of(&c)?,
+            None => BTreeMap::new(),
+        };
+        let ft = match target {
+            Some(t) => self.files_of(&t)?,
+            None => BTreeMap::new(),
+        };
+        // FR-44: switching away can remove paths from the current version. Even status writes the index.
+        self.vet_work_paths(fc.keys().chain(ft.keys()))?;
+        self.clean_locked(&lock);
+        let status = self.status(false)?;
+        if target.is_none() {
+            // A new branch keeps local edits. An unborn branch has no ref until its first commit.
             if let Some(c) = cur {
                 self.store
                     .update_ref(&r, None, c, &self.config.user.name, "switch --create")?;
@@ -230,25 +247,6 @@ impl Repo {
             self.set_head(name)?;
             return Ok(vec![]);
         }
-        let target = match self.store.read_ref(&r)? {
-            Some(t) => t,
-            None if cur.is_none() => {
-                self.set_head(name)?;
-                return Ok(vec![]);
-            }
-            None => {
-                return Err(Error::User(format!(
-                    "no branch '{name}'; see `butler branch`, or use --create"
-                )))
-            }
-        };
-        let (fc, ft) = (
-            match cur {
-                Some(c) => self.files_of(&c)?,
-                None => BTreeMap::new(),
-            },
-            self.files_of(&target)?,
-        );
         let same = |a: Option<&Leaf>, b: Option<&Leaf>| {
             a.map(|l| (l.id, l.kind, l.exec)) == b.map(|l| (l.id, l.kind, l.exec))
         };

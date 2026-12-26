@@ -119,6 +119,12 @@ impl Repo {
                     .into(),
             )),
         };
+        if !valid_remote_name(&n) {
+            return Err(Error::Policy(format!(
+                "invalid remote name '{}'. Do not trust this project folder",
+                Repo::names_text(&[n])
+            )));
+        }
         let p = all
             .get(&n)
             .ok_or_else(|| Error::User(format!("no remote '{n}'; see `butler remote list`")))?;
@@ -192,6 +198,7 @@ impl Repo {
     /// Send what the remote lacks, then write this device's refs (SPEC §10.3).
     pub fn push(&self, remote: Option<&str>, branch: Option<&str>) -> Result<PushResult> {
         let (name, path) = self.pick_remote(remote)?;
+        butler_remote::check_device_id(&self.config.core.device_id)?;
         let rem = FolderRemote::open_or_init(&path)?;
         let branch = match branch {
             Some(b) => b.to_string(),
@@ -245,9 +252,28 @@ impl Repo {
 
     // ---- pull ------------------------------------------------------------------
 
+    /// FR-44: refuse a version that holds a path outside the project or in `.butler`, before anything of the project
+    /// changes. Returns the paths of `.git`, `.hg` and `.svn` that are left out and never written (FR-34).
+    pub(crate) fn vet_version(&self, id: &ObjectId) -> Result<Vec<String>> {
+        let mut left = vec![];
+        for k in self.flatten_tree(&self.commit_obj(id)?.tree, true)?.keys() {
+            if butler_policy::reserved(k) {
+                left.push(k.clone());
+            } else {
+                links::refuse_reserved(&self.root.join(k), k)?;
+            }
+        }
+        Ok(left)
+    }
+
     /// Write a commit's files into an empty branch (first pull, clone). Refuses to overwrite other files.
     fn checkout_commit(&self, c: &ObjectId) -> Result<()> {
         let files = self.files_of(c)?;
+        // every path is looked at before anything is read or written (FR-44)
+        for k in files.keys() {
+            links::refuse_reserved(&self.root.join(k), k)?;
+            links::refuse_link_above(&self.root.join(k), k)?;
+        }
         self.check_root_case(files.keys())?;
         for (k, l) in &files {
             let dest = self.root.join(k);
@@ -260,11 +286,6 @@ impl Repo {
                 }
             }
         }
-        // every path is looked at before the first is written
-        for k in files.keys() {
-            links::refuse_reserved(&self.root.join(k), k)?;
-            links::refuse_link_above(&self.root.join(k), k)?;
-        }
         for (k, l) in &files {
             let m: BlobManifest = self.read(TAG_BLOB, &l.id)?;
             self.write_leaf(&self.root.join(k), k, l, &m)?;
@@ -274,6 +295,10 @@ impl Repo {
 
     /// Fetch packs and refs, then bring other devices' tips for the current branch into it (SPEC §10.3).
     pub fn pull(&self, remote: Option<&str>) -> Result<PullResult> {
+        self.pull_inner(remote, false)
+    }
+
+    fn pull_inner(&self, remote: Option<&str>, cloning: bool) -> Result<PullResult> {
         self.refuse_stopped()?;
         let (name, path) = self.pick_remote(remote)?;
         let rem = FolderRemote::open(&path)?;
@@ -297,6 +322,8 @@ impl Repo {
         let (refs, mut warnings) = rem.read_refs()?;
         let me = &self.config.core.device_id;
         let mut tips: Vec<(String, ObjectId)> = vec![];
+        // tags and the like that this pull takes over: only after the versions of the tips are checked (FR-44)
+        let mut take: Vec<(String, ObjectId)> = vec![];
         for r in refs.iter().filter(|r| &r.device != me) {
             if self.peel(r.id).is_err() {
                 warnings.push(format!(
@@ -314,19 +341,59 @@ impl Repo {
             }
             if r.name == format!("branches/{branch}") {
                 tips.push((r.device.clone(), self.peel(r.id)?));
+            } else if ["tags/", "milestones/", "reviews/"]
+                .iter()
+                .any(|d| r.name.starts_with(d))
+            {
+                take.push((r.name.clone(), r.id));
             } else if !r.name.starts_with("branches/") {
-                let local = format!("refs/{}", r.name);
-                match self.store.read_ref(&local)? {
-                    None => {
-                        self.store
-                            .update_ref(&local, None, r.id, &self.config.user.name, "pull")?
-                    }
-                    Some(x) if x != r.id => warnings.push(format!(
-                        "{} differs between devices; kept the local one",
-                        r.name
-                    )),
-                    _ => {}
+                // a stranger names where a ref goes: only what push itself sends is taken over
+                warnings.push(format!(
+                    "ignored refs/{}/{}: not a branch, tag, milestone or review",
+                    r.device,
+                    Repo::names_text(std::slice::from_ref(&r.name))
+                ));
+            }
+        }
+        // the versions that this pull brings in are looked at before the first tag or branch of the project moves
+        let (mut left, mut vetted) = (std::collections::BTreeSet::new(), HashSet::new());
+        let first = self.head_commit()?;
+        let vet = |id: &ObjectId| {
+            self.vet_version(id).map_err(|e| match e {
+            // A failed clone cleans up its new repository; an existing project keeps the fetch.
+            Error::Policy(msg) if !cloning => Error::Policy(format!(
+                "{msg}. Your working files, branches and tags have not changed. The packs and names already fetched from the shared folder stay in .butler"
+            )),
+            other => other,
+        })
+        };
+        // A merge can remove files from the current version too. Check it before taking tags.
+        if let Some(id) = first {
+            vet(&id)?;
+        }
+        for (_, t) in &tips {
+            if vetted.insert(*t) && !first.is_some_and(|l| self.is_ancestor(t, &l).unwrap_or(false))
+            {
+                left.extend(vet(t)?);
+            }
+        }
+        if let Some(f) = left.iter().next() {
+            warnings.push(format!(
+                "{} path(s) of .git, .hg or .svn in the shared folder were left out and are never written (the first: {})",
+                left.len(),
+                Repo::names_text(std::slice::from_ref(f))
+            ));
+        }
+        for (n, id) in take {
+            let local = format!("refs/{n}");
+            match self.store.read_ref(&local)? {
+                None => self
+                    .store
+                    .update_ref(&local, None, id, &self.config.user.name, "pull")?,
+                Some(x) if x != id => {
+                    warnings.push(format!("{n} differs between devices; kept the local one"))
                 }
+                _ => {}
             }
         }
         let mut steps = vec![];
@@ -374,6 +441,22 @@ impl Repo {
     /// New repository in `dest` from a folder remote.
     pub fn clone_from(folder: &Path, dest: &Path) -> Result<(Repo, PullResult, Vec<String>)> {
         FolderRemote::open(folder)?;
+        // what a clone that fails must remove again: the folders it makes, or only `.butler` in a folder that was there
+        let abs = std::path::absolute(dest).map_err(|e| Error::io(dest, e))?;
+        let made = abs
+            .ancestors()
+            .take_while(|a| !a.exists())
+            .last()
+            .map(Path::to_path_buf);
+        let had_repo = abs.join(DIR).exists(); // never remove a repository that was there
+        let res = Self::clone_into(folder, dest);
+        if res.is_err() && !had_repo {
+            let _ = fs::remove_dir_all(made.unwrap_or_else(|| abs.join(DIR)));
+        }
+        res
+    }
+
+    fn clone_into(folder: &Path, dest: &Path) -> Result<(Repo, PullResult, Vec<String>)> {
         let (repo, mut warns) = Repo::init(dest)?;
         repo.remote_add("origin", folder)?;
         // `main` if the remote has it, else the first branch any device pushed
@@ -387,7 +470,7 @@ impl Repo {
                 repo.set_head(first)?;
             }
         }
-        let res = repo.pull(Some("origin"))?;
+        let res = repo.pull_inner(Some("origin"), true)?;
         warns.extend(res.warnings.iter().cloned());
         Ok((repo, res, warns))
     }
@@ -479,3 +562,7 @@ impl Repo {
         Ok(res)
     }
 }
+
+#[cfg(test)]
+#[path = "shared_paths_tests.rs"]
+mod shared_paths;

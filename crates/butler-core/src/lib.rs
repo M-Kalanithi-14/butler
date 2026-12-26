@@ -154,6 +154,8 @@ struct CommitOpts {
     prov: Option<ObjectId>,
     /// Write to `refs/autosave/<branch>` instead of moving the branch.
     autosave: bool,
+    /// Only explicit commits report this here; merge, undo and watch warn separately.
+    pdf_warning: Option<String>,
     allow_stale_proxy: bool,
     /// Reason for change (`meta.reason`); needed in the clinical profile.
     reason: Option<String>,
@@ -272,7 +274,8 @@ pub fn check_component(name: &str) -> Result<()> {
     let bad = name.is_empty()
         || name == "."
         || name == ".."
-        || name.contains(['/', '\\', ':', '\0'])
+        || name.contains(['/', '\0'])
+        || (cfg!(windows) && name.contains(['\\', ':']))
         || name.ends_with('.')
         || name.ends_with(' ')
         || reserved;
@@ -316,7 +319,27 @@ fn case_sibling(dest: &Path) -> Option<PathBuf> {
 
 fn norm_user_path(p: &str) -> Result<String> {
     let p = p.replace('\\', "/");
-    if p.starts_with('/') || p.as_bytes().get(1) == Some(&b':') {
+    norm_relative_path(&p)
+}
+
+// Prefer a literal backslash in a stored Unix name over the portable separator spelling.
+fn norm_restore_path(p: &str, files: &BTreeMap<String, Leaf>) -> Result<String> {
+    if cfg!(unix) && p.contains('\\') {
+        let literal = norm_relative_path(p)?;
+        if files.contains_key(&literal)
+            || files.keys().any(|k| k.starts_with(&format!("{literal}/")))
+        {
+            return Ok(literal);
+        }
+    }
+    norm_user_path(p)
+}
+
+fn norm_relative_path(p: &str) -> Result<String> {
+    if p.starts_with('/')
+        || (p.as_bytes().get(1) == Some(&b':')
+            && (cfg!(windows) || p.as_bytes().get(2) == Some(&b'/')))
+    {
         return Err(Error::User(format!(
             "path '{p}' is absolute; use a path relative to the repository root"
         )));
@@ -623,6 +646,7 @@ impl Repo {
         need_message(message)?;
         self.refuse_stopped()?;
         let plain = CommitOpts {
+            pdf_warning: self.pdf_setting_warning()?,
             allow_stale_proxy,
             reason: reason.map(String::from),
             deid_override: deid_override.map(String::from),
@@ -687,6 +711,7 @@ impl Repo {
             theirs,
             prov,
             autosave,
+            pdf_warning,
             allow_stale_proxy,
             reason,
             deid_override,
@@ -788,6 +813,7 @@ impl Repo {
             keep_warning.into_iter().collect::<Vec<String>>(),
             0usize,
         );
+        warnings.extend(pdf_warning);
         if !quiet {
             if let Some(p) = parent {
                 let n = self
@@ -1148,6 +1174,10 @@ impl Repo {
     }
 
     fn flatten(&self, tree: &ObjectId) -> Result<BTreeMap<String, Leaf>> {
+        self.flatten_tree(tree, false)
+    }
+
+    fn flatten_tree(&self, tree: &ObjectId, for_work: bool) -> Result<BTreeMap<String, Leaf>> {
         let mut out = BTreeMap::new();
         let mut stack = vec![(String::new(), *tree)];
         while let Some((pre, t)) = stack.pop() {
@@ -1158,6 +1188,14 @@ impl Repo {
                 } else {
                     format!("{pre}/{}", e.name)
                 };
+                // Once joined, a separator inside a name looks like a real directory,
+                // and an empty top-level directory disappears entirely.
+                if for_work && (e.name.is_empty() || e.name.contains('/')) {
+                    return Err(Error::Policy(format!(
+                        "'{}' has an empty name or a separator inside a name. Do not trust the folder, the remote or the version that holds this path",
+                        Self::names_text(&[p])
+                    )));
+                }
                 if e.kind == EntryKind::Dir {
                     stack.push((p, e.id));
                 } else {
@@ -1178,7 +1216,7 @@ impl Repo {
     /// The files of a version that Butler works with: the paths of other version control systems (FR-34) that
     /// a version made before that rule can hold are left out. Nothing writes or compares them.
     fn files_of(&self, commit: &ObjectId) -> Result<BTreeMap<String, Leaf>> {
-        let mut f = self.files_of_all(commit)?;
+        let mut f = self.flatten_tree(&self.commit_obj(commit)?.tree, true)?;
         f.retain(|k, _| !butler_policy::reserved(k));
         Ok(f)
     }
@@ -1567,7 +1605,7 @@ impl Repo {
         };
         let mut picked: Vec<(&String, &Leaf)> = vec![];
         for p in paths {
-            let p = norm_user_path(p)?;
+            let p = norm_restore_path(p, &files)?;
             let before = picked.len();
             for (k, l) in &files {
                 if p.is_empty() || *k == p || k.starts_with(&format!("{p}/")) {
@@ -1583,6 +1621,14 @@ impl Repo {
         let base = to
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.root.clone());
+        // Check stored names before the case probe or any access to the destination.
+        for k in files.keys() {
+            links::refuse_reserved(&base.join(k), k)?;
+        }
+        // Reserved names (CON, NUL, ...) are refused for every picked file in both cases.
+        for (k, _) in &picked {
+            k.split('/').try_for_each(check_component)?;
+        }
         let (mut done, mut warns) = (vec![], vec![]);
         // Check everything first so a refusal leaves the tree untouched.
         let mut plan = vec![];
@@ -1594,7 +1640,6 @@ impl Repo {
             !merge::folds_case(&t)
         };
         for (k, l) in picked {
-            k.split('/').try_for_each(check_component)?;
             let (dest, sib) = if sens {
                 let d = fold_dirs(&base, k);
                 let s = case_sibling(&d);
@@ -1640,8 +1685,10 @@ impl Repo {
         for (k, dest, l, m, sib) in plan {
             self.write_leaf(&dest, &k, &l, &m)?;
             if let Some(s) = sib {
-                let rel = s.strip_prefix(&self.root).unwrap_or(&s);
-                self.try_remove_work_file(&rel.to_string_lossy().replace('\\', "/"))?;
+                let rel = s.strip_prefix(&self.root).unwrap_or(&s).to_string_lossy();
+                #[cfg(windows)]
+                let rel = rel.replace('\\', "/");
+                self.try_remove_work_file(&rel)?;
             }
             done.push(k);
         }

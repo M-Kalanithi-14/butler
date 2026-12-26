@@ -13,14 +13,7 @@ pub const DEFAULT_IGNORE: &str = ".butler/\n~$*\n*.tmp\n.~lock.*#\nThumbs.db\nde
 /// (`.git:x`), the short names (`git~1`) and the characters that macOS ignores. `.gitignore` and `.github` are
 /// normal names (SPEC.md 9.2).
 pub fn reserved_name(name: &str) -> bool {
-    let s: String = name
-        .chars()
-        .filter(|c| {
-            !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
-        })
-        .collect();
-    let s = s.split(':').next().unwrap_or("");
-    let s = s.trim_end_matches(['.', ' ']).to_lowercase();
+    let s = plain(name);
     // the short names NTFS gives a folder when GIT~1 is taken (Git refuses ~1 to ~4 as well); the hashed names
     // after that are not covered (shortcut: Git does not cover them either, so no check can be more exact)
     let short = |stem: &str| {
@@ -28,6 +21,24 @@ pub fn reserved_name(name: &str) -> bool {
             .is_some_and(|n| matches!(n, "~1" | "~2" | "~3" | "~4"))
     };
     matches!(s.as_str(), ".git" | ".hg" | ".svn") || short("git") || short("hg") || short("svn")
+}
+
+/// A name as a disk may read it: no characters that macOS ignores, no NTFS stream, no trailing dots or spaces, lower case.
+fn plain(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    let s = s.split(':').next().unwrap_or("");
+    s.trim_end_matches(['.', ' ']).to_lowercase()
+}
+
+/// Butler's own folder `.butler`, in every spelling that a disk may read as the same name (FR-44). Checked on every
+/// system: a version that is fine on Linux must not be able to harm a Windows or macOS disk.
+pub fn butler_dir(name: &str) -> bool {
+    plain(name) == ".butler"
 }
 
 /// A path with a reserved part, at any depth (folder or file): never read, saved, written or removed.

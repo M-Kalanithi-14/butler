@@ -316,22 +316,33 @@ def code(s: str) -> str:
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", e(s))
 
 
-def update_way(rel: dict, latest: dict, p: str, up: str) -> str:
+def update_way(rel: dict | None, latest: dict, p: str, up: str) -> str:
     new = f"the newest {p.title()}, {latest[p]}"
     page = f'<a href="{up}#download">download page</a>'
     if p == "butler":
-        how = "In a terminal, run <code>butler update</code>." if vkey(rel[p]) >= (1, 1, 0) else f"This Butler cannot update itself. Download the new file from the {page}."
+        since = "1.1.0"
+        auto = "In a terminal, run <code>butler update</code>."
+        manual = f"Download the new file from the {page}."
     else:
-        how = "Open Settings, then Updates, and choose Check now." if vkey(rel[p]) >= (1, 2, 0) else f"This Alfred cannot update itself. Download the new installer from the {page} and run it."
+        since = "1.2.0"
+        auto = "Open Settings, then Updates, and choose Check now."
+        manual = f"Download the new installer from the {page} and run it."
+    if rel is None:
+        how = f"From {p.title()} {since} onwards: {auto} For older versions: {manual}"
+    else:
+        how = auto if vkey(rel[p]) >= vkey(since) else f"This {p.title()} cannot update itself. {manual}"
     how += f" If Scoop installed it, run <code>scoop update</code>, then <code>scoop update {p}</code>."
     return f"<p><strong>How to update:</strong> Update to {e(new)}. {how}</p>"
 
 
-def warn_box(rel: dict, latest: dict, w: dict, up: str) -> str:
-    prods = applies(rel, w)
+def warn_box(rel: dict | None, latest: dict, w: dict, up: str) -> str:
+    # All releases (rel=None): one card per id, with each applicable update route.
+    prods = applies(rel, w) if rel else [p for p in PRODUCTS if w["affected"][p]]
     aff = ". ".join(f"{p.title()} {', '.join(w['affected'][p])}" for p in PRODUCTS if w["affected"][p])
     out = [
-        f'<section class="old-note warn" aria-label="Warning: {e(w["title"])}"><p class="warn-t"><svg class="warn-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg><strong>Warning: {e(w["title"])}</strong></p>',
+        f'<div class="old-note warn" data-warn-id="{e(w["id"])}"><details><summary class="warn-t">'
+        '<svg class="warn-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>'
+        f'<strong>Warning: {e(w["title"])}</strong></summary><div class="warn-body">',
         f'<p>{code(w["what"])}</p><p><strong>Not affected:</strong> {code(w["not_affected"])}</p>',
         f"<p><strong>Affected versions:</strong> {e(aff)}.</p>",
     ]
@@ -340,11 +351,11 @@ def warn_box(rel: dict, latest: dict, w: dict, up: str) -> str:
         if w["planned"]:
             out.append(f'<p>{e(w["planned"])}</p>')
     out += [update_way(rel, latest, p, up) for p in prods if w["fixed_in"][p] is not None]
-    return "".join(out) + "</section>"
+    return "".join(out) + "</div></details></div>"
 
 
-def warn_block(rel: dict, latest: dict, ws: list, up: str, skip: tuple = ()) -> str:
-    boxes = [warn_box(rel, latest, w, up) for w in ws if applies(rel, w) and w["id"] not in skip]
+def warn_block(rel: dict | None, latest: dict, ws: list, up: str, skip: tuple = ()) -> str:
+    boxes = [warn_box(rel, latest, w, up) for w in ws if (rel is None or applies(rel, w)) and w["id"] not in skip]
     return f'<div class="warns">{"".join(boxes)}</div>' if boxes else ""
 
 
@@ -923,7 +934,7 @@ def render_releases_page(rels: list, latest: dict, plan: list, ws: list, archive
         items.append(
             f'<li class="rel"><h2>{e(label(r))}{tag}</h2>'
             f'<p class="meta"><time datetime="{r["date"]}">{long_date(r["date"])}</time></p>'
-            f'<p>{e(r["changes"])}</p>{warn_block(r, latest, ws, "../")}<ul class="dl-links">{links}</ul>'
+            f'<p>{e(r["changes"])}</p><ul class="dl-links">{links}</ul>'
             f'<p><a class="btn btn-quiet" href="{guide}">Read the guide for this release</a></p></li>'
         )
     inner = (
@@ -932,7 +943,7 @@ def render_releases_page(rels: list, latest: dict, plan: list, ws: list, archive
         "so a release here is a pair. Each release has its own guide, kept as it was when that release was published. "
         'Most people should use the <a href="index.html">latest guide</a> and the newest files. '
         "Check a download with the SHA-256 sums on its release page.</p>"
-        f'<ol class="rels">{"".join(items)}</ol></article>{ASK}</main></div>'
+        f'{warn_block(None, latest, ws, "../")}<ol class="rels">{"".join(items)}</ol></article>{ASK}</main></div>'
     )
     extra = f'<link rel="canonical" href="{BASE_URL}docs/releases.html">'
     (OUT / "docs" / "releases.html").write_text(page_html("All releases · Butler guide", "../", extra, inner, latest, "search.json"), encoding="utf-8")
@@ -1388,7 +1399,22 @@ def selftest() -> None:
     rel = lambda b, a: {"butler": b, "alfred": a}
     assert applies(rel("1.1.0", "1.1.0"), ws[0]) == ["alfred"] and not applies(rel("1.1.0", "1.2.0"), ws[0]), "only affected releases show a warning"
     assert warn_block(rel("1.1.0", "1.2.0"), rel("1.1.0", "1.2.0"), ws, "") == "", "a release that is not affected shows no warning"
-    assert "Warning: T" in warn_block(rel("1.0.0", "1.0.0"), rel("1.1.0", "1.2.0"), ws, "") and "Check now" not in warn_block(rel("1.0.0", "1.0.0"), rel("1.1.0", "1.2.0"), ws, ""), "an old Alfred gets the download link"
+    old = rel("1.0.0", "1.0.0")
+    latest = rel("1.1.0", "1.2.0")
+    pending = dict(ws[0], id="y", title="U", fixed_in={"butler": None, "alfred": None})
+    mixed = dict(ws[0], affected={"butler": [], "alfred": ["1.0.0", "1.2.0"]}, fixed_in={"butler": None, "alfred": "1.2.1"})
+    overview = warn_block(None, rel("1.1.0", "1.2.1"), [mixed, pending], "../")
+    assert overview.count('data-warn-id=') == 2 and 'href="../#download"' in overview and 'Check now' in overview, "all releases: one card per warning with both update routes"
+    stack = warn_block(old, latest, [*ws, pending], "../")
+    assert re.findall(r'data-warn-id="([^"]+)"', stack) == ["x", "y"], "warning ids must survive rendering"
+    assert stack.count('<details><summary class="warn-t">') == stack.count('</details>') == 2, "one closed disclosure per warning"
+    bodies = re.findall(r'<div class="warn-body">(.*?)</div></details>', stack)
+    assert len(bodies) == 2 and all("<p>W</p>" in b and "Not affected:" in b for b in bodies), "each disclosure has its content without JavaScript"
+    assert all(f'<strong>Warning: {t}</strong></summary>' in stack for t in "TU"), "titles stay visible when minimised"
+    assert 'href="../#download"' in stack and "Check now" not in stack, "an old Alfred gets the download link"
+    assert '<ol><li>S</li></ol>' in stack and '<p>W</p>' in stack, "the problem and temporary steps stay in the card"
+    assert landing_warnings(old, [*ws, pending]) == warn_block(old, old, [pending], ""), "only unresolved warnings on the start page"
+    assert "Check now" in update_way(latest, rel("1.1.0", "1.2.1"), "alfred", ""), "newer Alfred can check for updates"
     for mutate in (lambda w: w.pop("what"), lambda w: w.update(title=5), lambda w: w["affected"].update(alfred=["9.9.9"]),
                    lambda w: w["fixed_in"].update(alfred="1.1.0"), lambda w: w.update(fix=[]), lambda w: w["fixed_in"].update(butler="1.1.0"),
                    lambda w: w.update(extra=1)):
