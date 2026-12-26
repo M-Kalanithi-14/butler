@@ -100,15 +100,15 @@ With Alfred too:
 & ([scriptblock]::Create((irm https://m-kalanithi-14.github.io/butler/install.ps1))) -Alfred
 ```
 
-Or get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.2.0 and Alfred 1.3.0:
+Or get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.2.1 and Alfred 1.3.1:
 
 | File | For |
 | --- | --- |
-| [`Butler_1.2.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/Butler_1.2.0_x64-setup.exe) | Butler installer with a window, recommended, Windows x64 |
-| [`butler-1.2.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/butler-1.2.0-windows-x64.exe) | The `butler` command line as a plain program, Windows x64 |
-| [`Alfred_1.3.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.0/Alfred_1.3.0_x64-setup.exe) | Alfred installer, Windows x64 |
-| [`Alfred_1.3.0_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.0/Alfred_1.3.0_x64_en-US.msi) | Alfred MSI package, Windows x64 |
-| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/SHA256SUMS.txt) | Checksums for all files |
+| [`Butler_1.2.1_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/Butler_1.2.1_x64-setup.exe) | Butler installer with a window, recommended, Windows x64 |
+| [`butler-1.2.1-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/butler-1.2.1-windows-x64.exe) | The `butler` command line as a plain program, Windows x64 |
+| [`Alfred_1.3.1_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64-setup.exe) | Alfred installer, Windows x64 |
+| [`Alfred_1.3.1_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64_en-US.msi) | Alfred MSI package, Windows x64 |
+| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/SHA256SUMS.txt) | Checksums for all files |
 
 Older versions are archived. Do not use them.
 
@@ -179,7 +179,7 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Status
 
-The newest versions are Butler 1.2.0 and Alfred 1.3.0 (24 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. Still open: installers for Linux, the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
+The newest versions are Butler 1.2.1 and Alfred 1.3.1 (26 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. Still open: installers for Linux, the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
 
 ## Contributing
 

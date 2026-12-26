@@ -95,7 +95,7 @@ irm https://m-kalanithi-14.github.io/butler/install.ps1 | iex
 You see lines like these. The numbers are examples.
 
 ```text
-Downloading Butler 1.2.0 from https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.0/Butler_1.2.0_x64-setup.exe
+Downloading Butler 1.2.0 from https://github.com/M-Kalanithi-14/butler/releases/...
 Installing Butler ...
 Butler 1.2.0 is ready in C:\Users\Asha\AppData\Local\Programs\Butler
 Next: type  butler --help  in this window. To remove it: Windows Settings, Apps, Butler.
