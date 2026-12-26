@@ -463,9 +463,25 @@ def chooser(rels: list, latest: dict, cur: dict, page: str, here: str, pages: di
     )
 
 
+def copy_pieces(text: str) -> str:
+    """A command as pieces that never break inside. Breaks are allowed only at a space and after a / of an address."""
+    if " " not in text and "/" not in text:  # a checksum stays as it is
+        return e(text)
+    out = []
+    for tok in re.split(r"( +)", text):
+        if not tok:
+            continue
+        if tok.isspace():
+            out.append(tok)
+            continue
+        pieces = [p for p in re.split(r"(?<=[^:/]/)", tok) if p]
+        out.append("<wbr>".join(f'<span class="nb">{e(p)}</span>' for p in pieces))
+    return "".join(out)
+
+
 def copy_row(cid: str, text: str, what: str) -> str:
     return (
-        f'<div class="hash"><code id="{cid}">{e(text)}</code>'
+        f'<div class="hash"><code id="{cid}">{copy_pieces(text)}</code>'
         f'<button type="button" class="copy" data-copy="{cid}" aria-label="Copy {e(what)}" hidden>Copy</button></div>'
     )
 
@@ -1365,12 +1381,22 @@ def install_script(rels: list) -> str | None:
     return text
 
 
+def alfred_script(script: str) -> str:
+    call = "Install-Butler ([bool]$Alfred)"
+    lines = script.splitlines()
+    if lines.count(call) != 1 or lines[-1] != call:
+        fail(f"install.ps1: expected '{call}' exactly once, on the last line")
+    before, _, ending = script.rpartition(call)
+    # If the script is cut off between the parentheses, PowerShell reports a syntax error and runs nothing.
+    return before + "Install-Butler ($true)" + ending
+
+
 def install_block(script: str | None) -> str:
     if script is None:
         return ""
     url = BASE_URL + "install.ps1"
     one = f"irm {url} | iex"
-    two = f"& ([scriptblock]::Create((irm {url}))) -Alfred"
+    two = f"irm {BASE_URL}install-alfred.ps1 | iex"
     return (
         '<div class="oneline"><h3>Or install with one line in PowerShell</h3>'
         f'{copy_row("cmd-b", one, "the PowerShell line for Butler")}'
@@ -1493,6 +1519,17 @@ def selftest() -> None:
     longer = '<a href="x/releases/tag/v1.0.01">a</a>'
     assert retire_links(longer, ["v1.0.0"], "") == longer, "a tag that only starts like an archived one stays"
     check_markers("# T\n\n<!-- table of options -->\n\ntext\n", "selftest.md")  # an ordinary comment stays allowed
+    line = "irm https://m-kalanithi-14.github.io/butler/install-alfred.ps1 | iex"
+    row = copy_row("x", line, "the line")
+    code_html = re.search(r"<code[^>]*>(.*?)</code>", row, re.S).group(1)
+    assert html.unescape(re.sub(r"<[^>]+>", "", code_html)) == line, "copy_row must keep the copied text exactly"
+    assert '<span class="nb">install-alfred.ps1</span>' in row, "install-alfred.ps1 must stay unbroken in one span"
+    assert code_html.count("<wbr>") == 2, "the PowerShell line breaks only after the two slashes of its address"
+    assert any(piece.endswith('https://m-kalanithi-14.github.io/</span>') for piece in code_html.split("<wbr>")), "the address starts a piece that ends at its first slash"
+    prefix = "param([switch]$Alfred)\n"
+    for ending in ("", "\n", "\r\n"):
+        script = prefix + "Install-Butler ([bool]$Alfred)" + ending
+        assert alfred_script(script) == prefix + "Install-Butler ($true)" + ending, "only the last call changes for Alfred"
 
 
 def main() -> None:
@@ -1534,6 +1571,7 @@ def main() -> None:
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     if script is not None:
         (OUT / "install.ps1").write_text(script, encoding="utf-8", newline="")  # as it is: the SHA-256 in it is of the setup, not of this file
+        (OUT / "install-alfred.ps1").write_text(alfred_script(script), encoding="utf-8", newline="")
     shutil.copytree(SITE / "updates", OUT / "updates")  # update manifests read by butler update and Alfred
 
     render_release(latest, latest, rels, pages, plans[latest["slug"]], winget, OUT / "docs", "", ws)  # the stable address

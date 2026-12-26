@@ -97,7 +97,7 @@ irm https://m-kalanithi-14.github.io/butler/install.ps1 | iex
 With Alfred too:
 
 ```powershell
-& ([scriptblock]::Create((irm https://m-kalanithi-14.github.io/butler/install.ps1))) -Alfred
+irm https://m-kalanithi-14.github.io/butler/install-alfred.ps1 | iex
 ```
 
 Or get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.2.1 and Alfred 1.3.1:

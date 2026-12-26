@@ -1,6 +1,6 @@
 # Installs or updates Butler for this user on Windows, and Alfred with -Alfred. No administrator rights.
 #   irm https://m-kalanithi-14.github.io/butler/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://m-kalanithi-14.github.io/butler/install.ps1))) -Alfred
+#   irm https://m-kalanithi-14.github.io/butler/install-alfred.ps1 | iex
 # It downloads the setup from the GitHub release, checks its SHA-256 and runs it silently. All code is in one function
 # that the last line calls, so a script that arrives only in part does nothing. It never calls exit.
 param([switch]$Alfred)

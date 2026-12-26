@@ -432,9 +432,12 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
   window.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch') resetMark(); }, { passive: true });
   document.documentElement.addEventListener('pointerleave', function () { pointer = null; aim(); });
   mouse.addEventListener('change', resetMark);
-  reduced.addEventListener('change', function () { resetMark(); stopSlide(); });
+  reduced.addEventListener('change', function () {
+    resetMark(); stopSlide(); clearFrozen();
+    if (reduced.matches && !drag) { applyState(dest); place(true); }
+  });
 
-  var active = false, state = 'peek', drag, moved, top, width, height, anchor = pos;
+  var active = false, state = 'peek', dest = 'peek', drag, moved, top, width, height, anchor = pos;
   var size = 58, visible = 38;
   function vertical() { return edge === 'left' || edge === 'right'; }
   function travel() { return Math.max(1, (vertical() ? height : width) - size); }
@@ -469,8 +472,8 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     consider(travel());
     return best;
   }
-  function place() {
-    if (drag || !active) return;
+  function place(force) {
+    if (drag || slide || (!active && !force)) return;
     top = Math.max(0, header.getBoundingClientRect().bottom);
     stage.style.top = top + 'px';
     width = stage.clientWidth;
@@ -496,40 +499,201 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     var y = vertical() ? clamp(along + (size - h) / 2, height - h) : (edge === 'top' ? -inset : height - h + inset);
     move(x, y);
   }
-  function animate(offset, away) {
-    if (reduced.matches || !dock.animate) return;
-    var normal = dock.style.transform;
-    var from = normal + (state === 'open' ? ' scale(.8)' : ' translate' + (vertical() ? 'X' : 'Y') + '(' + offset + 'px)');
-    slide = dock.animate([{ transform: from, visibility: 'visible' }, { transform: normal, visibility: 'visible' }],
-      { duration: 180, easing: 'ease-out', direction: away ? 'reverse' : 'normal' });
-    slide.onfinish = function () { slide = null; centre = null; aim(); };
-    aim();
+  var EASE = 'cubic-bezier(.33,0,.2,1)', anims = [], trans = 0;
+  function effOp(el) { return el.getClientRects().length ? parseFloat(getComputedStyle(el).opacity) || 0 : 0; }
+  function snapshot() {
+    var sr = stage.getBoundingClientRect(), r = dock.getBoundingClientRect(), ir = icon.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height, stageW: sr.width, stageH: sr.height,
+      iconX: ir.left - sr.left, iconY: ir.top - sr.top, iconW: ir.width, iconH: ir.height, barH: br.height,
+      textOp: effOp(text), warnsOp: effOp(cards), minOp: effOp(min),
+      warnsTf: getComputedStyle(cards).transform, warnsOrg: getComputedStyle(cards).transformOrigin, sliding: !!slide };
   }
-  function stopSlide() {
-    if (slide) { slide.cancel(); slide = null; centre = null; }
+  function snapRect(s) { return { x: s.x, y: s.y, w: s.w, h: s.h }; }
+  function dockRect() {
+    var sr = stage.getBoundingClientRect(), r = dock.getBoundingClientRect();
+    return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
   }
-  function render(next, entering) {
-    stopSlide();
+  function sameRect(a, b) { return Math.abs(a.x - b.x) < 0.6 && Math.abs(a.y - b.y) < 0.6 && Math.abs(a.w - b.w) < 0.6 && Math.abs(a.h - b.h) < 0.6; }
+  function clearFrozen() {
+    dock.style.width = ''; dock.style.height = '';
+    bar.style.height = '';
+    text.style.opacity = '';
+    cards.style.opacity = ''; cards.style.transform = ''; cards.style.transformOrigin = '';
+    min.style.opacity = '';
+    icon.style.transform = ''; icon.style.transformOrigin = '';
+  }
+  function cancelAnims() {
+    trans++;
+    anims.forEach(function (a) { try { a.cancel(); } catch (e) { /* already finished */ } });
+    anims = []; slide = null; centre = null;
+  }
+  function stopSlide() { cancelAnims(); }
+  function applyState(next) {
     state = next;
     dock.dataset.state = state;
     dock.dataset.edge = edge;
     count.setAttribute('aria-expanded', String(state === 'open'));
-    (state === 'open' ? title : count).append(icon, text);
+    var parent = state === 'open' ? title : count;
+    if (icon.parentNode !== parent || text.parentNode !== parent || icon.nextSibling !== text) parent.append(icon, text);
+  }
+  function measureRect(forState) {
+    var prev = state;
+    applyState(forState);
+    place();
+    var r = dockRect();
+    applyState(prev);
+    return r;
+  }
+  function peekCentre() { return edge === 'left' ? [39, 29] : edge === 'right' ? [19, 29] : edge === 'top' ? [29, 39] : [29, 19]; }
+  function offscreenRect(r) {
+    var o = { x: r.x, y: r.y, w: r.w, h: r.h };
+    if (edge === 'left') o.x = r.x - r.w; else if (edge === 'right') o.x = r.x + r.w;
+    else if (edge === 'top') o.y = r.y - r.h; else o.y = r.y + r.h;
+    return o;
+  }
+  // How the insides follow the dock from the snapshot to a state. startState is the state whose
+  // layout the mark sits in while the movement runs; layoutState is that layout at its end (the
+  // same, except that 'peek' is only applied when a shrinking movement is already there).
+  function morph(snap, startState, layoutState, finalState, hold) {
+    var barTo = hold ? snap.barH : (finalState === 'peek' ? 58 : 48);
+    var localIcon = [snap.iconX - snap.x + snap.iconW / 2, snap.iconY - snap.y + snap.iconH / 2];
+    var visEnd = hold ? localIcon : finalState === 'peek' ? peekCentre() : [27, 24];
+    var layStart = [startState === 'peek' ? 29 : 27, snap.barH / 2];
+    var layEnd = [layoutState === 'peek' ? 29 : 27, barTo / 2];
+    return {
+      barFrom: snap.barH, barTo: barTo,
+      textFrom: snap.textOp, textTo: hold ? snap.textOp : (finalState === 'peek' ? 0 : 1),
+      warnsFrom: snap.warnsOp, warnsTo: hold ? snap.warnsOp : (finalState === 'open' ? 1 : 0), warnsTf: snap.warnsTf,
+      minFrom: snap.minOp, minTo: hold ? snap.minOp : (finalState === 'open' ? 1 : 0),
+      iconFrom: 'translate(' + (localIcon[0] - layStart[0]) + 'px,' + (localIcon[1] - layStart[1]) + 'px) scale(' + (snap.iconW / (startState === 'peek' ? 34 : 26)) + ')',
+      iconTo: 'translate(' + (visEnd[0] - layEnd[0]) + 'px,' + (visEnd[1] - layEnd[1]) + 'px) scale(' + ((finalState === 'peek' ? 34 : 26) / (layoutState === 'peek' ? 34 : 26)) + ')'
+    };
+  }
+  function play(fromRect, toRect, duration, m, done) {
+    var token = ++trans;
+    anims = [];
+    function add(el, keyframes) {
+      var a = el.animate(keyframes, { duration: duration, easing: EASE, fill: 'both' });
+      anims.push(a);
+      return a;
+    }
+    icon.style.transformOrigin = '50% 50%';
+    if (m.warnsTo > 0 || m.warnsFrom > 0) {
+      cards.style.transformOrigin = edge === 'left' ? 'left center' : edge === 'right' ? 'right center' : edge === 'top' ? 'center top' : 'center bottom';
+    }
+    var main = add(dock, [
+      { transform: 'translate(' + fromRect.x + 'px,' + fromRect.y + 'px)', width: fromRect.w + 'px', height: fromRect.h + 'px', visibility: 'visible' },
+      { transform: 'translate(' + toRect.x + 'px,' + toRect.y + 'px)', width: toRect.w + 'px', height: toRect.h + 'px', visibility: 'visible' }
+    ]);
+    slide = main;
+    if (m.textFrom > 0 || m.textTo > 0) add(text, [{ opacity: m.textFrom }, { opacity: m.textTo }]);
+    if (m.warnsFrom > 0 || m.warnsTo > 0) {
+      var wFrom = m.warnsFrom > 0 && m.warnsTf && m.warnsTf !== 'none' ? m.warnsTf : (m.warnsTo > 0 ? 'scale(.94)' : 'scale(1)');
+      var wTo = m.warnsTo > 0 ? 'scale(1)' : 'translate(' + (edge === 'left' ? '-10px' : edge === 'right' ? '10px' : '0px') + ',' + (edge === 'top' ? '-10px' : edge === 'bottom' ? '10px' : '0px') + ') scale(.94)';
+      add(cards, [{ opacity: m.warnsFrom, transform: wFrom }, { opacity: m.warnsTo, transform: wTo }]);
+    }
+    if (m.minFrom > 0 || m.minTo > 0) add(min, [{ opacity: m.minFrom }, { opacity: m.minTo }]);
+    if (Math.abs(m.barTo - m.barFrom) > 0.01) add(bar, [{ height: m.barFrom + 'px' }, { height: m.barTo + 'px' }]);
+    if (m.iconFrom !== 'translate(0px,0px) scale(1)' || m.iconTo !== 'translate(0px,0px) scale(1)') {
+      add(icon, [{ transform: m.iconFrom }, { transform: m.iconTo }]);
+    }
+    main.onfinish = function () {
+      if (token !== trans) return;
+      var end = snapshot();
+      cancelAnims();
+      clearFrozen();
+      if (done) done(end);
+      centre = null;
+      aim();
+    };
+    aim();
+  }
+  function dragFreeze(snap) {
+    dock.style.width = snap.w + 'px'; dock.style.height = snap.h + 'px';
+    bar.style.height = snap.barH + 'px';
+    text.style.opacity = snap.textOp;
+    cards.style.opacity = snap.warnsOp;
+    if (snap.warnsTf && snap.warnsTf !== 'none') cards.style.transform = snap.warnsTf;
+    cards.style.transformOrigin = snap.warnsOrg;
+    min.style.opacity = snap.minOp;
+    move(snap.x, snap.y);
+    icon.style.transformOrigin = '50% 50%';
+    icon.style.transform = 'none';
+    var sr = stage.getBoundingClientRect(), ir = icon.getBoundingClientRect();
+    var scale = ir.width ? snap.iconW / ir.width : 1;
+    icon.style.transform = 'translate(' + ((snap.iconX + snap.iconW / 2) - (ir.left + ir.width / 2 - sr.left)) + 'px,' +
+      ((snap.iconY + snap.iconH / 2) - (ir.top + ir.height / 2 - sr.top)) + 'px) scale(' + scale + ')';
+  }
+  function settle(next, entering) {
+    cancelAnims();
+    clearFrozen();
+    dest = next;
+    if (entering) anchor = pos;
+    applyState(next);
+    place(true);
+  }
+  function render(next, entering) {
+    dest = next;
+    if (next !== 'peek') pendingBack = false;
+    if (reduced.matches || !dock.animate) { settle(next, entering); return; }
+    if (entering && immediate) { immediate = false; settle(next, entering); return; }
+    var snap = snapshot(), was = state;
+    cancelAnims();
+    clearFrozen();
+    if (next === 'peek' && was === 'open' && !entering) {
+      var miniRect = measureRect('mini');
+      play(snapRect(snap), miniRect, 220, morph(snap, 'open', 'open', 'mini'), function (end) {
+        applyState('mini');
+        place();
+        focusBackCount();
+        var peekRect = measureRect('peek');
+        play(snapRect(end), peekRect, 480, morph(end, 'mini', 'mini', 'peek'), function () { applyState('peek'); place(); focusBackCount(); });
+      });
+      return;
+    }
+    if (next === 'peek') {
+      var peekRect = measureRect('peek');
+      if (was === 'peek' && !snap.sliding && !entering && sameRect(snapRect(snap), peekRect)) { applyState('peek'); place(); return; }
+      var morphSnap = entering && !snap.sliding ? snapshot() : snap;
+      var fromPeek = entering && !snap.sliding ? offscreenRect(peekRect) : snapRect(snap);
+      play(fromPeek, peekRect, entering ? 420 : 480, morph(morphSnap, was, was, 'peek'), function () { applyState('peek'); place(); focusBackCount(); });
+      return;
+    }
+    if (next === 'mini' && was === 'open') {
+      var miniRect2 = measureRect('mini');
+      play(snapRect(snap), miniRect2, entering ? 420 : 260, morph(snap, 'open', 'open', 'mini'), function () { applyState('mini'); place(); });
+      return;
+    }
+    applyState(next);
     if (entering) anchor = pos;
     place();
-    if (entering && immediate) { immediate = false; return; }
-    var depth = vertical() ? dock.offsetWidth : dock.offsetHeight;
-    var dir = edge === 'left' || edge === 'top' ? -1 : 1;
-    animate(dir * (entering ? depth : state === 'peek' ? visible - size : depth - visible));
+    var toRect = dockRect();
+    var morphSnap2 = entering && !snap.sliding ? snapshot() : snap;
+    var fromRect = entering && !snap.sliding ? offscreenRect(toRect) : snapRect(snap);
+    play(fromRect, toRect, entering ? 420 : 260, morph(morphSnap2, next, next, next), function () { place(); });
+  }
+  function slideOut() {
+    var snap = snapshot(), was = state;
+    cancelAnims();
+    clearFrozen();
+    dest = 'peek';
+    play(snapRect(snap), offscreenRect(snapRect(snap)), 420, morph(snap, was, was, was, true), function () { applyState('peek'); place(true); });
   }
 
-  var preview, timeout, hovering = false, returningFocus = false;
+  var preview, timeout, hovering = false, returningFocus = false, pendingBack = false, held = false;
+  function focusBackCount() {
+    if (!pendingBack || state === 'open') return;
+    pendingBack = false;
+    returningFocus = true;
+    count.focus({ preventScroll: true });
+    returningFocus = false;
+  }
   function clearTimers() {
     clearTimeout(preview); clearTimeout(timeout);
     preview = timeout = 0;
   }
   function retract() {
-    if (state === 'mini' && !drag && !hovering && document.activeElement !== count && !preview && !timeout) render('peek');
+    if (state === 'mini' && dest !== 'peek' && !drag && !hovering && !held && !preview && !timeout) render('peek');
   }
   function leave() {
     if (state !== 'mini') return;
@@ -537,14 +701,14 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     timeout = setTimeout(function () { timeout = 0; retract(); }, 400);
   }
   function reveal() {
-    if (active && !drag && state === 'peek') render('mini');
+    if (active && !drag && (state === 'peek' || (state === 'mini' && dest === 'peek') || (state === 'open' && dest === 'mini'))) render('mini');
   }
   dock.addEventListener('pointerenter', function (e) {
     if (e.pointerType === 'mouse' && mouse.matches) { hovering = true; reveal(); }
   });
   dock.addEventListener('pointerleave', function () { hovering = false; leave(); });
-  count.addEventListener('focus', function () { if (!returningFocus) reveal(); });
-  count.addEventListener('blur', leave);
+  count.addEventListener('focus', function () { if (!returningFocus) { held = true; reveal(); } });
+  count.addEventListener('blur', function () { held = false; leave(); });
   count.addEventListener('click', function (e) {
     if (!active || (moved && e.detail)) return;
     clearTimers();
@@ -553,11 +717,9 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
   });
   function minimise(back) {
     clearTimers();
+    pendingBack = !!back;
     render('peek');
-    if (!back) return;
-    returningFocus = true;
-    count.focus({ preventScroll: true });
-    returningFocus = false;
+    focusBackCount();
   }
   min.addEventListener('click', function () { minimise(true); });
   document.addEventListener('click', function (e) { if (state === 'open' && !dock.contains(e.target)) minimise(false); });
@@ -575,7 +737,7 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     home = edge;
     anchor = pos;
     dock.dataset.edge = edge;
-    stopSlide(); place(); save();
+    stopSlide(); clearFrozen(); applyState(dest); place(); save();
   });
   // Capture on the button itself when closed, so a tap is still a native click.
   bar.addEventListener('pointerdown', function (e) {
@@ -583,9 +745,11 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     e.preventDefault();
     (state === 'open' ? bar : count).setPointerCapture(e.pointerId);
     moved = false;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: dock.getBoundingClientRect() };
-    stopSlide();
-    move(drag.rect.left, drag.rect.top - top);
+    var dragSnap = snapshot();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: dock.getBoundingClientRect(), snap: dragSnap };
+    cancelAnims();
+    clearFrozen();
+    dragFreeze(dragSnap);
   });
   bar.addEventListener('pointermove', function (e) {
     if (!drag || drag.id !== e.pointerId) return;
@@ -596,6 +760,7 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
   });
   function finish(e) {
     if (!drag || drag.id !== e.pointerId || (e.type === 'lostpointercapture' && e.target !== bar && e.target !== count)) return;
+    var cur = snapshot(), wasDest = dest, wasState = state;
     drag = null;
     if (moved && e.type === 'pointerup') {
       var distances = [e.clientY - top, width - e.clientX, top + height - e.clientY, e.clientX];
@@ -606,8 +771,45 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
       dock.dataset.edge = edge;
       save();
     }
-    place();
-    if (state === 'mini') leave();
+    var glideDest = wasDest === 'open' ? 'open' : !moved ? wasDest : hovering ? 'mini' : 'peek';
+    if (glideDest === 'open') pendingBack = false;
+    if (reduced.matches || !dock.animate) {
+      cancelAnims();
+      clearFrozen();
+      dest = glideDest;
+      applyState(glideDest);
+      place();
+      focusBackCount();
+      if (glideDest === 'mini') leave();
+      return;
+    }
+    dest = glideDest;
+    cancelAnims();
+    clearFrozen();
+    var kept, toRect, done;
+    if (glideDest === 'peek') {
+      kept = wasState;
+      toRect = measureRect('peek');
+      done = function () { applyState('peek'); place(); focusBackCount(); };
+    } else if (glideDest === 'mini' && wasState === 'open') {
+      kept = 'open';
+      toRect = measureRect('mini');
+      done = function () { applyState('mini'); place(); focusBackCount(); if (!hovering) leave(); };
+    } else {
+      kept = glideDest;
+      applyState(glideDest);
+      place();
+      toRect = dockRect();
+      done = function () { place(); focusBackCount(); if (glideDest === 'mini' && !hovering) leave(); };
+    }
+    if (sameRect(snapRect(cur), toRect) && wasState === glideDest) {
+      applyState(glideDest);
+      place();
+      focusBackCount();
+      if (glideDest === 'mini' && !hovering) leave();
+      return;
+    }
+    play(snapRect(cur), toRect, 420, morph(cur, kept, kept, glideDest), done);
   }
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) { bar.addEventListener(name, finish); });
 
@@ -620,11 +822,11 @@ document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
     if (!active) {
       drag = null;
       hovering = false;
-      clearTimers(); stopSlide();
+      pendingBack = false;
+      clearTimers();
       cancelAnimationFrame(frame); frame = 0;
-      var depth = vertical() ? dock.offsetWidth : dock.offsetHeight;
-      state = 'peek';
-      animate((edge === 'left' || edge === 'top' ? -1 : 1) * depth, true);
+      if (reduced.matches || !dock.animate) { settle('peek', false); return; }
+      slideOut();
       return;
     }
     var fresh = ids.some(function (id) { return !seen.has(id); });

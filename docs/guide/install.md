@@ -108,7 +108,7 @@ Next: type  butler --help  in this window. To remove it: Windows Settings, Apps,
 Type this line instead. It installs Alfred as well.
 
 ```console
-& ([scriptblock]::Create((irm https://m-kalanithi-14.github.io/butler/install.ps1))) -Alfred
+irm https://m-kalanithi-14.github.io/butler/install-alfred.ps1 | iex
 ```
 
 At the end you see `Alfred is installed. Find it in the Start menu. To remove it: Windows Settings, Apps, Alfred.`
