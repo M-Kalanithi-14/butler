@@ -356,7 +356,8 @@ def warn_box(rel: dict | None, latest: dict, w: dict, up: str) -> str:
 
 def warn_block(rel: dict | None, latest: dict, ws: list, up: str, skip: tuple = ()) -> str:
     boxes = [warn_box(rel, latest, w, up) for w in ws if (rel is None or applies(rel, w)) and w["id"] not in skip]
-    return f'<div class="warns">{"".join(boxes)}</div>' if boxes else ""
+    dock = " data-warn-dock" if rel is not None else ""  # All releases stays inline.
+    return f'<div class="warns"{dock}>{"".join(boxes)}</div>' if boxes else ""
 
 
 def landing_warnings(latest: dict, ws: list) -> str:
@@ -1320,8 +1321,9 @@ def check_landing(latest: dict) -> None:
     text = (SITE / "index.html").read_text(encoding="utf-8")
     if "<!-- file-band -->" not in text:
         fail("site/index.html has no <!-- file-band --> marker in the Formats section")
-    if "<!-- warnings -->" not in text:
-        fail("site/index.html has no <!-- warnings --> marker in the download section")
+    download = text.partition('<section id="download">')[2].partition('</section>')[0]
+    if text.count("<!-- warnings -->") != 1 or "<!-- warnings -->" not in download:
+        fail("site/index.html needs one <!-- warnings --> marker, inside the download section")
     if "<!-- install-line -->" not in text:
         fail("site/index.html has no <!-- install-line --> marker in the download section")
     want = f"Alfred {latest['alfred']} and Butler {latest['butler']} for Windows x64"
@@ -1406,11 +1408,13 @@ def selftest() -> None:
     overview = warn_block(None, rel("1.1.0", "1.2.1"), [mixed, pending], "../")
     assert overview.count('data-warn-id=') == 2 and 'href="../#download"' in overview and 'Check now' in overview, "all releases: one card per warning with both update routes"
     stack = warn_block(old, latest, [*ws, pending], "../")
+    assert 'data-warn-dock' in stack and 'data-warn-dock' not in overview, "only individual releases get the dock"
+    assert 'data-warn-dock' in landing_warnings(old, [pending]), "download warnings get the dock"
     assert re.findall(r'data-warn-id="([^"]+)"', stack) == ["x", "y"], "warning ids must survive rendering"
     assert stack.count('<details><summary class="warn-t">') == stack.count('</details>') == 2, "one closed disclosure per warning"
     bodies = re.findall(r'<div class="warn-body">(.*?)</div></details>', stack)
     assert len(bodies) == 2 and all("<p>W</p>" in b and "Not affected:" in b for b in bodies), "each disclosure has its content without JavaScript"
-    assert all(f'<strong>Warning: {t}</strong></summary>' in stack for t in "TU"), "titles stay visible when minimised"
+    assert all(f'<strong>Warning: {t}</strong></summary>' in stack for t in "TU"), "titles stay visible in closed disclosures"
     assert 'href="../#download"' in stack and "Check now" not in stack, "an old Alfred gets the download link"
     assert '<ol><li>S</li></ol>' in stack and '<p>W</p>' in stack, "the problem and temporary steps stay in the card"
     assert landing_warnings(old, [*ws, pending]) == warn_block(old, old, [pending], ""), "only unresolved warnings on the start page"

@@ -353,123 +353,299 @@
   }
 })();
 
-// Enhance the native disclosures as a single dock. Only the heading is a drag surface:
-// the cards themselves still scroll, select text and open links normally.
-document.querySelectorAll('.warns').forEach(function (cards) {
+// Enhance the native disclosures as a single dock. All releases stays inline.
+document.querySelectorAll('[data-warn-dock]').forEach(function (cards) {
   var ids = Array.from(cards.children, function (c) { return c.dataset.warnId; });
   var key = 'butler-warnings', saved = {};
   try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { /* storage unavailable */ }
   var seen = new Set(Array.isArray(saved.seen) ? saved.seen : []);
-  var firstNew = ids.findIndex(function (id) { return !seen.has(id); });
-  var mini = saved.mini === true && firstNew < 0;
-  ids.forEach(function (id) { seen.add(id); });
-  var sides = ['top', 'right', 'bottom', 'left'];
-  var side = sides.includes(saved.side) ? saved.side : 'right';
-  var narrow = matchMedia('(width < 640px)');
-  var header = document.querySelector('body > header');
-  var dock = document.createElement('div');
+  var edges = ['top', 'right', 'bottom', 'left'];
+  var home = edges.includes(saved.edge) ? saved.edge : edges.includes(saved.side) ? saved.side : 'left';
+  var edge = home;
+  var pos = Number.isFinite(saved.pos) ? clamp(saved.pos, 1) : 0.4;
+  var download = cards.closest('section#download'), header = document.querySelector('body > header');
+  var immediate = !download || location.hash === '#download';
+  if (download && !window.IntersectionObserver) return; // retain the inline disclosures
+  var narrow = matchMedia('(max-width: 960px)');
+  var mouse = matchMedia('(hover: hover) and (pointer: fine)');
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  var stage = document.createElement('div'), dock = document.createElement('div');
+  stage.className = 'warn-stage';
   dock.className = 'warn-dock';
+  dock.inert = true;
   dock.setAttribute('role', 'region');
   dock.setAttribute('aria-label', 'Warnings');
-  dock.innerHTML = '<div class="warn-bar"><button type="button" class="warn-count" aria-controls="warnings"></button>' +
-    '<select aria-label="Move warnings to" title="Move warnings to"><option value="top">Top</option><option value="right">Right</option>' +
-    '<option value="bottom">Bottom</option><option value="left">Left</option></select>' +
-    '<button type="button" class="warn-min" aria-label="Minimise warnings"><span aria-hidden="true">−</span> Minimise</button></div>';
-  var count = dock.querySelector('.warn-count'), select = dock.querySelector('select'), min = dock.querySelector('.warn-min');
-  count.append(cards.querySelector('.warn-i').cloneNode(true), ids.length + (ids.length === 1 ? ' warning' : ' warnings'));
+  dock.innerHTML = '<div class="warn-bar"><button type="button" class="warn-count" aria-controls="warnings" aria-describedby="warn-help"></button>' +
+    '<h2 class="warn-title"></h2><button type="button" class="warn-min" aria-label="Minimise warnings">−</button></div>' +
+    '<span id="warn-help" hidden>Use arrow keys to move along the edge or the inward arrow to switch to the opposite edge.</span>';
+  var bar = dock.querySelector('.warn-bar'), count = dock.querySelector('.warn-count');
+  var title = dock.querySelector('.warn-title'), min = dock.querySelector('.warn-min');
+  var label = ids.length + (ids.length === 1 ? ' warning' : ' warnings');
+  count.setAttribute('aria-label', label);
+  // The mark is thick at the tip and thin at the dot, so that one sees which end looks at the mouse.
+  count.innerHTML = '<svg class="warn-i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M12 2.4 1.1 21.3h21.8z"/><g stroke="none" fill="currentColor"><path d="M12 10.5c-1.05 0-1.75.75-1.6 1.75l.6 3.2c.1.55.5.85 1 .85s.9-.3 1-.85l.6-3.2c.15-1-.55-1.75-1.6-1.75z"/><circle cx="12" cy="18.35" r="1.1"/></g></svg><span></span>';
+  var icon = count.querySelector('svg'), mark = icon.querySelector('g'), text = count.querySelector('span');
+  text.textContent = label;
   cards.id = 'warnings';
-  cards.before(dock);
+  cards.before(stage);
+  stage.append(dock);
   dock.append(cards);
 
+  function clamp(n, max) { return Math.max(0, Math.min(n, max)); }
   function save() {
-    try { localStorage.setItem(key, JSON.stringify({ side: side, mini: mini, seen: Array.from(seen) })); } catch (e) { /* page only */ }
+    try { localStorage.setItem(key, JSON.stringify({ edge: home, pos: pos, seen: Array.from(seen) })); } catch (e) { /* page only */ }
   }
+
+  // The triangle's centroid is (12, 15), not the centre of the viewBox. Only the
+  // mark turns. Cache the screen coordinates between moves of the dock itself.
+  var pointer, centre, angle = 0, frame = 0, slide;
+  function look() {
+    frame = 0;
+    var target = 0;
+    if (pointer) {
+      if (!centre || slide) {
+        var r = icon.getBoundingClientRect();
+        centre = { x: r.left + r.width / 2, y: r.top + r.height * 15 / 24 };
+      }
+      target = Math.atan2(pointer.x - centre.x, centre.y - pointer.y) * 180 / Math.PI;
+    }
+    var delta = (target - angle + 540) % 360 - 180;
+    angle = Math.abs(delta) < 0.1 ? target : (angle + delta * 0.15 + 540) % 360 - 180;
+    mark.setAttribute('transform', 'rotate(' + angle + ' 12 15)');
+    if (angle !== target || (slide && pointer)) aim();
+  }
+  function aim() {
+    if (!frame && active && !document.hidden && (pointer || angle)) frame = requestAnimationFrame(look);
+  }
+  function resetMark() {
+    cancelAnimationFrame(frame);
+    frame = angle = 0;
+    pointer = null;
+    mark.removeAttribute('transform');
+  }
+  window.addEventListener('pointermove', function (e) {
+    if (!mouse.matches || reduced.matches || e.pointerType !== 'mouse') return;
+    pointer = { x: e.clientX, y: e.clientY };
+    aim();
+  }, { passive: true });
+  window.addEventListener('pointerdown', function (e) { if (e.pointerType === 'touch') resetMark(); }, { passive: true });
+  document.documentElement.addEventListener('pointerleave', function () { pointer = null; aim(); });
+  mouse.addEventListener('change', resetMark);
+  reduced.addEventListener('change', function () { resetMark(); stopSlide(); });
+
+  var active = false, state = 'peek', drag, moved, top, width, height, anchor = pos;
+  var size = 58, visible = 38;
+  function vertical() { return edge === 'left' || edge === 'right'; }
+  function travel() { return Math.max(1, (vertical() ? height : width) - size); }
   function move(x, y) {
-    dock.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    dock.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    centre = null;
+    aim();
   }
-  // If a page control crosses the tab, tuck the tab just inside it on the same side.
-  // Both edges can be busy at once, e.g. between two releases' download buttons.
-  function clearControls(x, y, atTop) {
-    var w = dock.offsetWidth, h = dock.offsetHeight;
-    var spans = [];
-    document.querySelectorAll('input,textarea,button,.btn,select,summary').forEach(function (c) {
-      if (dock.contains(c)) return;
-      var r = c.getBoundingClientRect();
-      if (r.right > x && r.left < x + w && r.bottom > top && r.top < innerHeight) spans.push(r);
+  // Find the nearest gap along the edge without changing the saved position.
+  function clearControls(wanted) {
+    var spans = [], side = vertical();
+    // Reserve the transparent part of the phone button too, not just the yellow strip.
+    var hit = visible < 24 ? (side ? 24 : 48) : Math.max(visible, 24);
+    document.querySelectorAll('a[href],input,textarea,button,select,summary').forEach(function (c) {
+      if (stage.contains(c)) return;
+      Array.from(c.getClientRects()).forEach(function (r) {
+        if (!r.width || !r.height || r.right <= 0 || r.left >= width || r.bottom <= top || r.top >= top + height) return;
+        var distance = { left: r.left, right: width - r.right, top: r.top - top, bottom: top + height - r.bottom };
+        if (distance[edge] < hit) spans.push(side ? [r.top - top, r.bottom - top] : [r.left, r.right]);
+      });
     });
-    spans.sort(function (a, b) { return atTop ? a.top - b.top : b.bottom - a.bottom; });
-    spans.forEach(function (r) {
-      if (r.bottom > y && r.top < y + h) y = atTop ? Math.ceil(r.bottom) + 4 : Math.floor(r.top) - h - 4;
+    var start = 0, best, gap = Infinity;
+    function consider(end) {
+      if (end < start) return;
+      var candidate = Math.max(start, Math.min(end, wanted));
+      if (Math.abs(candidate - wanted) < gap) { best = candidate; gap = Math.abs(candidate - wanted); }
+    }
+    spans.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (span) {
+      consider(span[0] - size - 3);
+      start = Math.max(start, span[1] + 3);
     });
-    return Math.max(top, Math.min(bottom, y));
+    consider(travel());
+    return best;
   }
-  var drag, moved, top, right, bottom;
-  function place(snap) {
-    dock.classList.toggle('warn-snap', snap === true);
-    var edge = narrow.matches && (side === 'left' || side === 'right') ? 'bottom' : side;
-    select.value = edge;
-    select.options[1].hidden = select.options[1].disabled = narrow.matches;
-    select.options[3].hidden = select.options[3].disabled = narrow.matches;
-    top = header.offsetHeight;
-    dock.style.setProperty('--warn-top', top + 'px');
-    right = document.documentElement.clientWidth - dock.offsetWidth;
-    bottom = window.innerHeight - dock.offsetHeight;
-    var x = edge === 'left' ? 0 : edge === 'right' ? right : right / 2;
-    var y = edge === 'top' ? top : edge === 'bottom' ? bottom : (top + bottom) / 2;
-    if (mini && narrow.matches) y = clearControls(x, y, edge === 'top');
+  function place() {
+    if (drag || !active) return;
+    top = Math.max(0, header.getBoundingClientRect().bottom);
+    stage.style.top = top + 'px';
+    width = stage.clientWidth;
+    height = stage.clientHeight;
+    visible = parseFloat(getComputedStyle(stage).getPropertyValue('--peek-visible')) || 38;
+    var w = dock.offsetWidth, h = dock.offsetHeight, inset = 0;
+    if (state === 'peek') {
+      edge = home;
+      var free = narrow.matches ? clearControls(pos * travel()) : pos * travel();
+      // A fully occupied edge can borrow another one; this is never saved.
+      if (free == null) {
+        for (var i = 0; i < edges.length && free == null; i++) {
+          edge = edges[i];
+          free = clearControls(pos * travel());
+        }
+      }
+      anchor = free == null ? pos : free / travel();
+      dock.dataset.edge = edge;
+      inset = size - visible;
+    }
+    var along = anchor * travel();
+    var x = vertical() ? (edge === 'left' ? -inset : width - w + inset) : clamp(along + (size - w) / 2, width - w);
+    var y = vertical() ? clamp(along + (size - h) / 2, height - h) : (edge === 'top' ? -inset : height - h + inset);
     move(x, y);
   }
-  function render() {
-    dock.classList.toggle('warn-mini', mini);
-    count.setAttribute('aria-expanded', String(!mini));
-    count.title = mini ? 'Open warnings or drag to move' : 'Minimise warnings or drag to move';
+  function animate(offset, away) {
+    if (reduced.matches || !dock.animate) return;
+    var normal = dock.style.transform;
+    var from = normal + (state === 'open' ? ' scale(.8)' : ' translate' + (vertical() ? 'X' : 'Y') + '(' + offset + 'px)');
+    slide = dock.animate([{ transform: from, visibility: 'visible' }, { transform: normal, visibility: 'visible' }],
+      { duration: 180, easing: 'ease-out', direction: away ? 'reverse' : 'normal' });
+    slide.onfinish = function () { slide = null; centre = null; aim(); };
+    aim();
+  }
+  function stopSlide() {
+    if (slide) { slide.cancel(); slide = null; centre = null; }
+  }
+  function render(next, entering) {
+    stopSlide();
+    state = next;
+    dock.dataset.state = state;
+    dock.dataset.edge = edge;
+    count.setAttribute('aria-expanded', String(state === 'open'));
+    (state === 'open' ? title : count).append(icon, text);
+    if (entering) anchor = pos;
     place();
-    save();
+    if (entering && immediate) { immediate = false; return; }
+    var depth = vertical() ? dock.offsetWidth : dock.offsetHeight;
+    var dir = edge === 'left' || edge === 'top' ? -1 : 1;
+    animate(dir * (entering ? depth : state === 'peek' ? visible - size : depth - visible));
   }
-  function toggle(e) {
-    if (e.detail && moved && e.currentTarget === count) return;
-    mini = !mini;
-    render();
-    (mini ? count : min).focus({ preventScroll: true });
+
+  var preview, timeout, hovering = false, returningFocus = false;
+  function clearTimers() {
+    clearTimeout(preview); clearTimeout(timeout);
+    preview = timeout = 0;
   }
-  min.addEventListener('click', toggle);
-  count.addEventListener('click', toggle);
-  select.addEventListener('change', function () { side = select.value; place(true); save(); });
-  count.addEventListener('pointerdown', function (e) {
-    if (drag || e.button !== 0 || !e.isPrimary) return;
-    // Suppress native link dragging at the press point when the dock moves away.
-    e.preventDefault();
+  function retract() {
+    if (state === 'mini' && !drag && !hovering && document.activeElement !== count && !preview && !timeout) render('peek');
+  }
+  function leave() {
+    if (state !== 'mini') return;
+    clearTimeout(timeout);
+    timeout = setTimeout(function () { timeout = 0; retract(); }, 400);
+  }
+  function reveal() {
+    if (active && !drag && state === 'peek') render('mini');
+  }
+  dock.addEventListener('pointerenter', function (e) {
+    if (e.pointerType === 'mouse' && mouse.matches) { hovering = true; reveal(); }
+  });
+  dock.addEventListener('pointerleave', function () { hovering = false; leave(); });
+  count.addEventListener('focus', function () { if (!returningFocus) reveal(); });
+  count.addEventListener('blur', leave);
+  count.addEventListener('click', function (e) {
+    if (!active || (moved && e.detail)) return;
+    clearTimers();
+    render('open');
+    min.focus({ preventScroll: true });
+  });
+  function minimise(back) {
+    clearTimers();
+    render('peek');
+    if (!back) return;
+    returningFocus = true;
     count.focus({ preventScroll: true });
-    count.setPointerCapture(e.pointerId);
+    returningFocus = false;
+  }
+  min.addEventListener('click', function () { minimise(true); });
+  document.addEventListener('click', function (e) { if (state === 'open' && !dock.contains(e.target)) minimise(false); });
+  document.addEventListener('keydown', function (e) {
+    if (state === 'open' && e.key === 'Escape') { e.preventDefault(); minimise(true); }
+  });
+
+  bar.addEventListener('keydown', function (e) {
+    var i = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key);
+    if (i < 0 || drag || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (edges[i] === edge) return;
+    if (edges[(i + 2) % 4] === edge) edge = edges[i];
+    else pos = clamp(anchor + (i === 0 || i === 3 ? -24 : 24) / travel(), 1);
+    home = edge;
+    anchor = pos;
+    dock.dataset.edge = edge;
+    stopSlide(); place(); save();
+  });
+  // Capture on the button itself when closed, so a tap is still a native click.
+  bar.addEventListener('pointerdown', function (e) {
+    if (drag || e.button !== 0 || !e.isPrimary || min.contains(e.target)) return;
+    e.preventDefault();
+    (state === 'open' ? bar : count).setPointerCapture(e.pointerId);
     moved = false;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: dock.getBoundingClientRect() };
-    dock.classList.remove('warn-snap');
-    move(drag.rect.left, drag.rect.top);
+    stopSlide();
+    move(drag.rect.left, drag.rect.top - top);
   });
-  count.addEventListener('pointermove', function (e) {
+  bar.addEventListener('pointermove', function (e) {
     if (!drag || drag.id !== e.pointerId) return;
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!moved && Math.hypot(dx, dy) < 5) return;
     moved = true;
-    move(Math.max(0, Math.min(right, drag.rect.left + dx)), Math.max(top, Math.min(bottom, drag.rect.top + dy)));
+    move(clamp(drag.rect.left + dx, width - drag.rect.width), clamp(drag.rect.top - top + dy, height - drag.rect.height));
   });
   function finish(e) {
-    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag || drag.id !== e.pointerId || (e.type === 'lostpointercapture' && e.target !== bar && e.target !== count)) return;
     drag = null;
     if (moved && e.type === 'pointerup') {
-      var distances = [e.clientY - top, narrow.matches ? Infinity : innerWidth - e.clientX,
-        innerHeight - e.clientY, narrow.matches ? Infinity : e.clientX];
-      side = sides[distances.indexOf(Math.min.apply(null, distances))];
+      var distances = [e.clientY - top, width - e.clientX, top + height - e.clientY, e.clientX];
+      edge = edges[distances.indexOf(Math.min.apply(null, distances))];
+      pos = clamp(((vertical() ? e.clientY - top : e.clientX) - size / 2) / travel(), 1);
+      home = edge;
+      anchor = pos;
+      dock.dataset.edge = edge;
       save();
     }
-    place(true);
+    place();
+    if (state === 'mini') leave();
   }
-  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) { count.addEventListener(name, finish); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (name) { bar.addEventListener(name, finish); });
+
+  var inView = !download;
+  function sync() {
+    if (document.hidden) { cancelAnimationFrame(frame); frame = 0; return; }
+    if (inView === active) { aim(); return; }
+    active = inView;
+    dock.inert = !active;
+    if (!active) {
+      drag = null;
+      hovering = false;
+      clearTimers(); stopSlide();
+      cancelAnimationFrame(frame); frame = 0;
+      var depth = vertical() ? dock.offsetWidth : dock.offsetHeight;
+      state = 'peek';
+      animate((edge === 'left' || edge === 'top' ? -1 : 1) * depth, true);
+      return;
+    }
+    var fresh = ids.some(function (id) { return !seen.has(id); });
+    render(fresh ? 'mini' : 'peek', true);
+    if (fresh) {
+      ids.forEach(function (id) { seen.add(id); });
+      preview = setTimeout(function () { preview = 0; retract(); }, 4000);
+    }
+    if (fresh || saved.side) save();
+  }
+  document.addEventListener('visibilitychange', sync);
+  if (download) {
+    new IntersectionObserver(function (entries) {
+      inView = entries[entries.length - 1].isIntersecting;
+      sync();
+    }).observe(download);
+  }
+  sync();
   window.addEventListener('resize', place);
-  window.addEventListener('scroll', function () { if (!drag && mini && narrow.matches) place(); });
-  new ResizeObserver(function () { if (!drag) place(); }).observe(dock);
-  render();
-  if (firstNew > 0) cards.scrollTop = cards.children[firstNew].offsetTop - cards.children[0].offsetTop;
+  window.addEventListener('scroll', function () { if (active && narrow.matches && state === 'peek') place(); }, { passive: true });
+  new ResizeObserver(place).observe(dock);
 });
 
 // copy buttons for SHA-256 sums

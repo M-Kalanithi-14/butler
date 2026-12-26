@@ -392,25 +392,48 @@ footer nav{display:flex;flex-wrap:wrap;gap:8px 24px}
 .warn p{margin:8px 0 0}
 .warn ol{margin:6px 0 0;padding-left:1.4em}.warn li{margin:4px 0}
 .warn a{text-decoration-color:currentColor}
-.warn-t:focus-visible,.warn-dock :is(button,select):focus-visible{outline:2px solid var(--warn);outline-offset:-3px}
-.warn-t:hover,.warn-bar button:hover{background:color-mix(in srgb,var(--warn) 8%,transparent)}
+.warn-t:focus-visible,.warn-bar button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.warn-t:hover,.warn-bar .warn-min:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 @media screen{
-  .warn-dock{position:fixed;left:0;top:0;z-index:4;display:flex;flex-direction:column;width:min(380px,100%);max-height:min(70vh,100dvh - var(--warn-top));background:var(--card);border:1px solid var(--warn-line);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden}
-  .warn-bar{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:4px;color:var(--warn);background:linear-gradient(var(--warn-bg),var(--warn-bg)),var(--raised)}
-  .warn-bar button,.warn-bar select{border:0;border-radius:7px;padding:0 8px;min-height:44px;font:500 14px/20px var(--sans);color:inherit;background:transparent;cursor:pointer}
-  .warn-bar select{border:1px solid var(--warn-line);background:var(--card)}
-  .warn-bar .warn-count{flex:auto;display:flex;align-items:center;justify-content:center;gap:6px;font-size:16px;touch-action:none;user-select:none;cursor:grab}
-  .warn-bar .warn-count:active{cursor:grabbing}
-  .warn-min span{font-size:20px;vertical-align:middle}
-  .warn-dock .warns{overflow:auto;overscroll-behavior:contain;margin:0;padding:8px}
-  .warn-mini{width:max-content;max-width:100%}
-  .warn-mini .warn-count{min-width:140px}
-  .warn-mini .warn-min,.warn-mini .warns{display:none}
+  /* Clip even the top edge below the sticky guide header. Only the card catches clicks. */
+  .warn-stage{--peek-visible:38px;position:fixed;inset:0;z-index:4;overflow:clip;pointer-events:none}
+  .warn-dock{position:absolute;left:0;top:0;display:flex;flex-direction:column;width:max-content;max-width:100%;border-radius:12px;overflow:hidden;box-shadow:0 3px 14px #0003;pointer-events:auto}
+  .warn-dock[inert]{visibility:hidden;pointer-events:none}
+  .warn-dock[data-edge=left]{border-top-left-radius:0;border-bottom-left-radius:0;transform-origin:left}
+  .warn-dock[data-edge=right]{border-top-right-radius:0;border-bottom-right-radius:0;transform-origin:right}
+  .warn-dock[data-edge=top]{border-top-left-radius:0;border-top-right-radius:0;transform-origin:top}
+  .warn-dock[data-edge=bottom]{border-bottom-left-radius:0;border-bottom-right-radius:0;transform-origin:bottom}
+  .warn-bar{flex:none;display:flex;align-items:center;height:48px;background:#ffd84d;color:#3d2a00;touch-action:none;user-select:none;cursor:grab}
+  :is([data-theme=dark],[data-theme=black]) .warn-bar{background:#ffcc33;color:#1a1200}
+  .warn-bar button{border:0;padding:0;color:inherit;background:transparent;cursor:inherit}
+  .warn-bar:active{cursor:grabbing}
+  .warn-bar .warn-i{width:26px;height:26px;stroke-width:1.7}
+  .warn-bar .warn-count,.warn-bar .warn-title{display:flex;align-items:center;gap:8px;margin:0;padding:0 14px;height:100%;font:500 16px/22px var(--sans)}
+  .warn-bar .warn-title{flex:1}
+  .warn-bar .warn-min{width:44px;height:44px;margin-right:2px;border-radius:8px;font:500 24px/1 var(--sans);cursor:pointer}
+  .warn-dock:not([data-state=open]) :is(.warn-title,.warn-min,.warns),.warn-dock[data-state=open] .warn-count,.warn-dock[data-state=peek] .warn-count span{display:none}
+  .warn-dock[data-state=peek] .warn-bar{height:58px;border-radius:inherit}
+  .warn-dock[data-state=peek] .warn-count{width:58px;padding:0;justify-content:center}
+  .warn-dock[data-state=peek] .warn-i{width:34px;height:34px}
+  [data-state=peek][data-edge=left] .warn-i{transform:translateX(10px)}
+  [data-state=peek][data-edge=right] .warn-i{transform:translateX(-10px)}
+  [data-state=peek][data-edge=top] .warn-i{transform:translateY(10px)}
+  [data-state=peek][data-edge=bottom] .warn-i{transform:translateY(-10px)}
+  .warn-dock[data-state=open]{width:min(380px,100%);max-height:min(70vh,100%);background:var(--card);box-shadow:var(--shadow-lg),0 0 0 1px var(--warn-line)}
+  .warn-dock .warns{overflow:auto;overscroll-behavior:contain;margin:0;padding:8px;min-height:0}
+  .warn-dock .warn-t{padding:10px}
+  .warn-dock .warn-t strong{min-width:0}
 }
-@media screen and (prefers-reduced-motion:no-preference){.warn-snap{transition:transform .18s var(--ease)}}
 @media screen and (max-width:640px){
+  /* Only paint in the gutter. The transparent button extension is included in clearControls. */
+  .warn-stage{--peek-visible:16px}
+  .warn-dock[data-state=peek]{overflow:visible}
+  .warn-dock[data-state=peek] .warn-count::after{content:"";position:absolute;inset:0}
+  .warn-dock[data-state=peek][data-edge=left] .warn-count::after{right:-24px}
+  .warn-dock[data-state=peek][data-edge=right] .warn-count::after{left:-24px}
+  .warn-dock[data-state=peek][data-edge=top] .warn-count::after{bottom:-32px}
+  .warn-dock[data-state=peek][data-edge=bottom] .warn-count::after{top:-32px}
   .warn .warn-t{font-size:14px;line-height:20px;padding:8px;gap:6px}
-  .warn-bar button,.warn-bar select{padding:0 4px}
 }
 @media print{
   .warn-dock{transform:none!important}
