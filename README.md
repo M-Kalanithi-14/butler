@@ -189,6 +189,7 @@ See `CONTRIBUTING.md`.
 
 - [MK](https://github.com/M-Kalanithi-14): author and maintainer
 - [Claude](https://claude.ai) (Anthropic): co-author of the code, tests and documentation, credited with `Co-authored-by` on commits
+- [OpenCode](https://opencode.ai): co-author of the code, tests and website, credited with `Co-authored-by` on commits
 
 ## Licence
 
