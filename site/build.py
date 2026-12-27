@@ -1566,9 +1566,10 @@ def main() -> None:
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
     (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()).replace("<!-- install-line -->", install_block(script)), encoding="utf-8")
-    for f in ("style.css", "guide.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "reviews.json", "file-types.svg"):
+    for f in ("style.css", "guide.css", "letter.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "letter.js", "reviews.json", "file-types.svg"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
+    shutil.copytree(SITE / "voice", OUT / "voice")
     if script is not None:
         (OUT / "install.ps1").write_text(script, encoding="utf-8", newline="")  # as it is: the SHA-256 in it is of the setup, not of this file
         (OUT / "install-alfred.ps1").write_text(alfred_script(script), encoding="utf-8", newline="")
@@ -1579,11 +1580,20 @@ def main() -> None:
         render_release(r, latest, rels, pages, plans[r["slug"]], winget, OUT / "docs" / r["slug"], r["slug"], ws)
     render_releases_page(rels, latest, plans[latest["slug"]], ws, archived)
     render_file_types(latest)
+    credit = ('<small class="lt-credit">Voice: Hugo, generated with '
+              '<a href="https://elevenlabs.io" rel="noopener">elevenlabs.io</a></small>')
     for f in OUT.rglob("*.html"):  # frozen guides are not edited: their links to archived files change here
         up = "../" * len(f.relative_to(OUT).parts[:-1])
         t = f.read_text(encoding="utf-8")
-        if (r := retire_links(t, archived, up)) != t:
-            f.write_text(r, encoding="utf-8")
+        assets = f'<link rel="stylesheet" href="{up}letter.css">\n<script src="{up}letter.js"></script>\n'
+        page = retire_links(t, archived, up).replace("</head>", assets + "</head>", 1)
+        if "</footer>" not in page:  # legacy redirect pages
+            if "</body>" not in page:
+                raise ValueError(f"{f}: cannot insert voice credit without </footer> or </body>")
+            page = page.replace("</body>", "<footer></footer></body>", 1)
+        before, after = page.rsplit("</footer>", 1)
+        page = f'{before}<div class="wrap">{credit}</div></footer>{after}'
+        f.write_text(page, encoding="utf-8")
     check_no_archived(archived)
     check_readme(archived)
     n = check_links()
