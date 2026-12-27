@@ -191,6 +191,12 @@ See `CONTRIBUTING.md`.
 - [Claude](https://claude.ai) (Anthropic): co-author of the code, tests and documentation, credited with `Co-authored-by` on commits
 - [OpenCode](https://opencode.ai): co-author of the code, tests and website, credited with `Co-authored-by` on commits
 
+## Credits
+
+- [ElevenLabs](https://elevenlabs.io): voice of Alfred on the website (generated on the free plan).
+
 ## Licence
 
 MIT OR Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`. Copyright (c) 2026 MK.
+
+For the website voice recordings, see [site/voice/NOTICE.md](site/voice/NOTICE.md).
