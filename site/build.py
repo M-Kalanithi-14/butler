@@ -825,7 +825,11 @@ def toc_html(toc: list) -> tuple:
         return "", ""
     lis = "".join(f'<li class="l{lv}"><a href="#{e(i)}">{e(n)}</a></li>' for lv, i, n in toc)
     return (
-        f'<aside class="gtoc" aria-label="On this page"><p class="gtoc-h">On this page</p><ul>{lis}</ul></aside>',
+        f'<aside class="gtoc" aria-label="On this page"><p class="gtoc-h">On this page</p>'
+        '<svg class="gtoc-track" aria-hidden="true" width="20" height="0">'
+        '<clipPath id="gtoc-clip"><rect width="20"/></clipPath>'
+        '<path class="gtoc-rail"/><path class="gtoc-active" clip-path="url(#gtoc-clip)"/>'
+        f'</svg><ul>{lis}</ul></aside>',
         f'<details class="gtoc-inline"><summary>On this page</summary><ul>{lis}</ul></details>',
     )
 
@@ -838,11 +842,13 @@ def page_html(title: str, up: str, extra: str, inner: str, latest: dict, index_u
 
 def redirect_html(old: str, new: str, up: str) -> str:
     # the script keeps the #section; the meta refresh and the link serve those without JavaScript
+    script_url = json.dumps(new).replace("</", "<\\/")
+    url = e(new)
     return (
-        f'<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Moved</title>'
-        f'<script>location.replace({json.dumps(new)}+location.hash)</script>'
-        f'<meta http-equiv="refresh" content="0;url={new}"><link rel="canonical" href="{new}"><meta name="robots" content="noindex"></head>'
-        f'<body><p>This page moved. <a href="{new}">Go to the new page</a>.</p></body></html>'
+        '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Moved</title>'
+        f'<script>location.replace({script_url}+location.hash)</script>'
+        f'<meta http-equiv="refresh" content="0;url={url}"><link rel="canonical" href="{url}"><meta name="robots" content="noindex"></head>'
+        f'<body><p>This page moved. <a href="{url}">Go to the new page</a>.</p></body></html>'
     )
 
 

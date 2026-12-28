@@ -38,32 +38,111 @@
 
   // On this page: the link of the section being read is marked.
   (function () {
-    var links = all('.gtoc a');
-    if (!links.length || !window.IntersectionObserver) return;
+    var links = all('.gtoc a'), inline = all('.gtoc-inline a');
+    if (!links.length) return;
+    var box = doc.querySelector('.gtoc'), track = doc.querySelector('.gtoc-track');
+    if (!box || !track) return;
+    var list = box.querySelector('ul'), clip = track.querySelector('rect');
+    if (!list || !clip) return;
+    var paths = all('path', track), article = doc.querySelector('.doc');
+    var header = doc.querySelector('.gbar');
     var heads = links.map(function (a) { return doc.getElementById(decodeURIComponent(a.hash.slice(1))); });
-    var cur = -1;
-    function show(n) {
-      if (n === cur) return;
-      if (cur >= 0) links[cur].removeAttribute('aria-current');
-      cur = n;
-      if (n < 0) return;
-      links[n].setAttribute('aria-current', 'location');
-      var box = links[n].closest('.gtoc'), r = links[n].getBoundingClientRect(), b = box.getBoundingClientRect();
-      if (r.top < b.top || r.bottom > b.bottom) links[n].scrollIntoView({ block: 'nearest' });
-    }
-    // A heading is "current" while it sits in the band just under the top bar; when it leaves the band
-    // downwards (scrolling up) the one before it takes over.
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        var i = heads.indexOf(en.target);
-        if (en.isIntersecting) show(i);
-        else if (en.boundingClientRect.top > 0 && i === cur) show(i - 1);
+    var current, height, stops, pending = false, dirty = true;
+    var target = -1;
+
+    function drawTrack() {
+      var bounds = list.getBoundingClientRect(), top = box.scrollTop;
+      var origin = bounds.top - box.getBoundingClientRect().top + top;
+      var d = '', previousX, previousBottom, active;
+      links.forEach(function (a) {
+        var rect = a.getBoundingClientRect();
+        var x = a.parentElement.classList.contains('l3') ? 16 : 4;
+        var start = rect.top - bounds.top;
+        if (!d) d = 'M' + x + ' ' + start;
+        else if (x !== previousX) {
+          // Vertical tangents at both ends keep the bend smooth in either direction.
+          var mid = (previousBottom + start) / 2;
+          d += ' V' + (mid - 6) + ' C' + previousX + ' ' + mid + ' ' + x + ' ' + mid + ' ' + x + ' ' + (mid + 6);
+        }
+        previousX = x;
+        previousBottom = rect.bottom - bounds.top;
+        if (a === current) active = { y: start, height: rect.height };
       });
-    }, { rootMargin: '-72px 0px -80% 0px' });
-    heads.forEach(function (h) { if (h) io.observe(h); });
-    var n0 = -1;
-    heads.forEach(function (h, i) { if (h && h.getBoundingClientRect().top < 180) n0 = i; });
-    show(n0);
+      d += ' V' + previousBottom;
+      track.style.top = origin + 'px';
+      track.setAttribute('height', bounds.height);
+      paths.forEach(function (path) { path.setAttribute('d', d); });
+      if (!active) return;
+      var first = !clip.hasAttribute('y');
+      if (first) clip.style.transition = 'none';
+      clip.setAttribute('y', active.y);
+      clip.setAttribute('height', active.height);
+      if (first) {
+        clip.getBoundingClientRect(); // Flush the initial position before enabling the glide.
+        clip.style.removeProperty('transition');
+      }
+      var rowTop = origin + active.y, bottom = rowTop + active.height;
+      if (rowTop < top) box.scrollTop = rowTop;
+      else if (bottom > top + height) box.scrollTop = bottom - height;
+    }
+
+    function measure(y) {
+      var line = (header ? header.offsetHeight : 0) + innerHeight / 3;
+      var previous = -Infinity;
+      stops = heads.map(function (h) {
+        if (!h || !h.getClientRects().length) return Infinity;
+        // Give short introductions a full wheel step before the first subheading.
+        previous = Math.max(h.getBoundingClientRect().top + y - line, previous + 150);
+        return previous;
+      });
+      height = box.clientHeight;
+    }
+    function update() {
+      pending = false;
+      var y = scrollY;
+      if (dirty) measure(y);
+      var n = target;
+      if (n < 0) {
+        n = 0;
+        stops.forEach(function (stop, i) { if (stop <= y) n = i; });
+      }
+      var next = (height ? links : inline)[n];
+      if (!dirty && next === current) return;
+      dirty = false;
+      if (current !== next) {
+        if (current) current.removeAttribute('aria-current');
+        if (next) next.setAttribute('aria-current', 'location');
+        current = next;
+      }
+      if (height && next) drawTrack();
+    }
+    function schedule() {
+      if (!pending) { pending = true; requestAnimationFrame(update); }
+    }
+    function refresh() { dirty = true; schedule(); }
+    function followHash() {
+      target = links.findIndex(function (a) { return a.hash === location.hash; });
+      refresh();
+    }
+    // Native fragment scrolling is not user input, even when it spans many frames.
+    function releaseHash() {
+      if (target < 0) return;
+      target = -1;
+      schedule();
+    }
+    window.addEventListener('pointerdown', releaseHash, { passive: true });
+    window.addEventListener('wheel', releaseHash, { passive: true });
+    window.addEventListener('touchmove', releaseHash, { passive: true });
+    window.addEventListener('keydown', function (e) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', ' ', 'Home', 'End'].indexOf(e.key) >= 0) releaseHash();
+    });
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', refresh);
+    window.addEventListener('hashchange', followHash);
+    window.addEventListener('load', refresh);
+    if (doc.fonts) doc.fonts.ready.then(refresh);
+    if (window.ResizeObserver && article) new ResizeObserver(refresh).observe(article);
+    followHash();
   })();
 
   // Tabs: the choice is remembered for every page. Without this script all parts show under their labels.
