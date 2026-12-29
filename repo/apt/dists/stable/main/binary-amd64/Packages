@@ -1,3 +1,22 @@
+Package: alfred-butler
+Architecture: amd64
+Version: 1.4.0
+Priority: optional
+Section: vcs
+Maintainer: M-Kalanithi-14 <74541319+M-Kalanithi-14@users.noreply.github.com>
+Installed-Size: 25247
+Depends: libc6 (>= 2.35), libwebkit2gtk-4.1-0, libgtk-3-0
+Recommends: xdg-utils
+Filename: pool/alfred-butler-1.4.0.amd64.deb
+Size: 9969826
+MD5sum: 58b9ea97e99061290392c61d232de18a
+SHA1: 5405dca13295c7acbbd12a392c9ee09231217c0f
+SHA256: 2e5010a0f6e43aafa7c6cb29e155b9502af96495286639b14818f3e4104d8578
+SHA512: cd21df5e61330f47fb2198ddcf997af4744a864fb87cc5aa37483b8e8d9b434a25cfaee9b6ef600f0c5ba8a38bec26971837ea784da534efb7fe41862850c274
+Homepage: https://github.com/M-Kalanithi-14/butler
+Description: Alfred, the desktop app for Butler version control
+ Alfred lets you save versions of documents, spreadsheets and images, compare changes and restore earlier versions without using the command line.
+
 Package: butler
 Architecture: amd64
 Version: 1.3.0-1
