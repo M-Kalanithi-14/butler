@@ -1,5 +1,24 @@
 # What is new
 
+## Butler 1.3.0 and Alfred 1.4.0 (not yet published)
+
+This is the first [Linux release](install.md#install-on-linux) of Butler and Alfred. Install Butler with `install.sh`, then run `butler install alfred` for the window. You can also use the Alfred AppImage. If you installed a Debian or RPM package, use your package manager to update it.
+
+Butler commands that ask for confirmation now decline without a terminal unless you give `--yes`. Piping `y` no longer confirms a command.
+
+Butler 1.3.0 and Alfred 1.4.0 repair the gaps in the clinical audit log. They cannot restore entries that earlier versions missed.
+
+Open **Actions** beside an item, right-click it or press **Shift+F10**. The list tells you why a grey entry is unavailable. For example, the garden club can now do all this in Alfred:
+
+- Leave `draft.tmp` out of saves and check the [rules](alfred.md#files-that-are-never-saved) in Settings.
+- Give a version the milestone `fair-plan` or a tag. Start a branch there to try a new date. Rename it or delete it when you finish.
+- [Send versions to a shared folder](alfred.md#shared-folders-send-and-get) on a USB drive. Copy the project to a second computer, then use **Get (pull)** for later changes. Removing the folder from the list keeps its files.
+- Lock `plans/fair.txt` while you check the date. Find your lock in **Settings**, under **Project care**, and unlock it afterwards.
+- Copy the `plans` folder or the whole version elsewhere. If you choose to replace files instead, read the list of unsaved changes first.
+- In [Project care](alfred.md#project-care), run a quick or full check, preview a clean-up or export the history for a Git user. For just the fair plan and its description, export the version as a research package (RO-Crate).
+
+The [guided tour](alfred-first-steps.md) shows where to start. Tamil and Hindi translations still need a native speaker's review.
+
 ## Repaired in Butler 1.2.1 and Alfred 1.3.1
 
 These two versions repair two security faults. Please update. See [Update](install.md#update).
@@ -25,11 +44,11 @@ The rest of this page lists what was new in Butler 1.2.0 and Alfred 1.3.0, compa
 ## New in both programs
 
 - **Search the history.** Find a word in every version, also inside Word, Excel and PowerPoint files. Butler: [`search`](commands.md#search). Alfred: **Text to find** in [Versions](alfred.md#versions-the-history).
-- **Who changed this?** See which version and person last changed each line, row or paragraph. Butler: [`blame`](commands.md#blame). Alfred: the button **Who changed this?**.
-- **Undo a version.** Make a new version that undoes an older one. Nothing is deleted. Butler: [`revert`](commands.md#revert). Alfred: **Revert this version**.
-- **Copy one change.** Take one version from another branch onto yours. Butler: [`pick`](commands.md#pick). Alfred: **Copy this change to the current branch**.
-- **Put changes aside.** Butler: [`stash`](commands.md#stash). Alfred: **Stash changes** and **Restore stashed changes**.
-- **Edit the last message.** Butler: [`commit --amend`](commands.md#commit). Alfred: **Edit last message**. It is refused once the version is shared, reviewed or signed.
+- **Who changed this?** See which version and person last changed each line, row or paragraph. Butler: [`blame`](commands.md#blame). Alfred: **Who changed this?** in the **Actions** list of a file.
+- **Undo a version.** Make a new version that undoes an older one. Nothing is deleted. Butler: [`revert`](commands.md#revert). Alfred: **Revert this version** in the **Actions** list of a version.
+- **Copy one change.** Take one version from another branch onto yours. Butler: [`pick`](commands.md#pick). Alfred: **Copy this change to the current branch** in the **Actions** list of a version.
+- **Put changes aside.** Butler: [`stash`](commands.md#stash). Alfred: **Stash changes**, and **Restore stashed changes** in the **Actions** list of a stash.
+- **Edit the last message.** Butler: [`commit --amend`](commands.md#commit). Alfred: **Edit last message** in the **Actions** list of a version. It is refused once the version is shared, reviewed or signed.
 - **A merge screen in Alfred.** Alfred shows the files that will change, and helps you choose for each conflict. See [Merge](alfred.md#merge). Butler has [`merge`](commands.md#merge) and [`resolve`](commands.md#resolve). `resolve --keep mine` or `--keep theirs` takes one side whole.
 - **The branch graph.** Alfred draws each version as a dot and each branch as a coloured line, beside the list of versions. Butler draws the same picture as a PNG file with [`graph`](commands.md#graph).
 - **Automatic saves.** Safety copies while you work. They stay on your computer, they are never sent, and they stay after you save a version. Butler: [`watch`](commands.md#watch) and [`autosaves`](commands.md#autosaves). Alfred: **Autosave while I work** in [Settings](alfred.md#autosave-while-i-work), and the **Autosaves** list in Versions.
@@ -56,6 +75,7 @@ The rest of this page lists what was new in Butler 1.2.0 and Alfred 1.3.0, compa
 - **Languages.** English, Tamil and Hindi, in this order. Tamil and Hindi are not yet checked by a native speaker, and Alfred warns you when you choose them.
 - **The File Explorer menu** can be added in **Settings**.
 - **Closing during a step.** If you close Alfred while it saves, it finishes the step first.
+- `butler remote add` now refuses the project itself, a folder inside it and a folder that holds `.butler` (a project of somebody).
 
 ## Repaired
 
@@ -70,6 +90,5 @@ The rest of this page lists what was new in Butler 1.2.0 and Alfred 1.3.0, compa
 
 ## Known limits
 
-- Alfred cannot send or get versions yet. **Send (push)** and **Get (pull)** are switched off. Use Butler.
 - The clinical check of personal data reads only certain DICOM header fields and the column names of CSV files. It does not read Word, Excel or PDF files.
 - The installers are not code-signed.

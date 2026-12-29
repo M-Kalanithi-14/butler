@@ -1805,6 +1805,36 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_onto_a_name_with_autosaves_is_refused_until_they_are_dropped() {
+        let (t, r) = repo();
+        put(&t, "a.txt", "base\n");
+        r.commit("base", false, &[]).unwrap();
+        r.switch("dev", true, false).unwrap();
+        auto(&r, &t, "dev one\n");
+        auto(&r, &t, "dev two\n");
+        r.switch("main", false, true).unwrap();
+        r.delete_branch("dev", true).unwrap(); // the branch is gone, its autosaves are not
+        r.create_branch("x", None).unwrap();
+        let e = r.rename_branch("x", "dev").unwrap_err().to_string();
+        assert!(e.contains("autosaves drop") && e.contains("'dev'"), "{e}");
+        assert!(
+            r.branches().unwrap().iter().any(|b| b.name == "x"),
+            "nothing was changed"
+        );
+        let ids: Vec<String> = r
+            .autosaves(Some("dev"), false)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(ids.len(), 2);
+        for id in ids {
+            r.autosave_drop(&id).unwrap(); // newest first: the older ids stay
+        }
+        r.rename_branch("x", "dev").unwrap();
+    }
+
+    #[test]
     fn rename_branch_moves_live_and_kept_chains() {
         let (t, r, ids) = three_then_save();
         let live = auto(&r, &t, "live\n");

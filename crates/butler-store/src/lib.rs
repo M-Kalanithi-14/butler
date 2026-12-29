@@ -278,6 +278,30 @@ impl Store {
         }
     }
 
+    /// Check from the store outwards, before creating folders or removing a ref.
+    /// A rename also checks its source before it writes the new name.
+    pub fn check_ref_write(&self, name: &str) -> Result<()> {
+        self.ref_path(name)?;
+        let mut dir = self.root.clone();
+        let mut parts = Path::new(name).components();
+        parts.next_back(); // the ref itself is replaced or removed, not followed
+        for part in parts {
+            dir.push(part);
+            let md = match fs::symlink_metadata(&dir) {
+                Ok(md) => md,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(Error::io(&dir, e)),
+            };
+            let linked = md.file_type().is_symlink(); // also true for a junction, not for a OneDrive folder
+            if linked {
+                return Err(Error::Policy(format!(
+                    "cannot change {name:?}: a folder in its path is a link. Remove or rename the link first"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Compare-and-swap a ref and log the change (SPEC §6.7).
     pub fn update_ref(
         &self,
@@ -301,6 +325,7 @@ impl Store {
         who: &str,
         cmd: &str,
     ) -> Result<Option<Error>> {
+        self.check_ref_write(name)?;
         if self.read_ref(name)? != expected {
             return Err(Error::RefConflict { name: name.into() });
         }
@@ -325,6 +350,7 @@ impl Store {
 
     /// Delete a ref if it still holds `expected`, and log it.
     pub fn delete_ref(&self, name: &str, expected: ObjectId, who: &str, cmd: &str) -> Result<()> {
+        self.check_ref_write(name)?;
         if self.read_ref(name)? != Some(expected) {
             return Err(Error::RefConflict { name: name.into() });
         }

@@ -23,7 +23,7 @@
 5. Do not change the on-disk format (§6) without a new ADR in `docs/adr/` and a format version increase.
 6. Do not add a dependency with a GPL, AGPL or LGPL licence to any crate in `crates/`. Such tools MAY be used only by external adapters (§8.6).
 7. Before you add a crate, check its latest version and maintenance status (`cargo search`, crates.io, the repository). Do not trust version numbers from memory. This spec names crates but does not pin versions.
-8. After each milestone, update `CLAUDE.md` with the build, lint and test commands, including the command for one test. Update `docs/STATUS.md` with what is done and what is open.
+8. After each milestone, update `CLAUDE.md` with the build, lint and test commands, including the command for one test. Update `CHANGELOG.md` with what is done and what is open.
 9. If this spec is ambiguous or wrong, stop. Write the question in `docs/OPEN_QUESTIONS.md` and pick the safest option that keeps data byte-identical. Record the choice.
 10. User-level `graphify` rules apply once a `graphify-out/` directory exists: run `graphify query "<question>"` before raw grep, and `graphify update .` after code changes.
 
@@ -32,7 +32,7 @@
 ```text
 Read SPEC.md in full. Then do milestone M0 from §14 exactly.
 Follow the rules in §0.1. Stop when M0's acceptance tests pass in CI,
-update CLAUDE.md and docs/STATUS.md, and report what you did and any
+update CLAUDE.md and CHANGELOG.md, and report what you did and any
 open questions. Do not start M1.
 ```
 
@@ -200,7 +200,6 @@ External adapters MAY be in any language (Python is expected for IFC). They talk
     ├── adr/                    # ADR-0001 ...
     ├── FORMAT.md               # on-disk format reference (kept in sync with §6)
     ├── ADAPTER_PROTOCOL.md     # kept in sync with §8.6
-    ├── STATUS.md
     └── OPEN_QUESTIONS.md
 ```
 
@@ -359,7 +358,7 @@ Apply the zip-aware chunker to files whose first bytes are `PK\x03\x04` and whos
 
 - Property test: for random byte arrays (0 B to 8 MiB) and random ZIP files, `concat(chunk(x)) == x`.
 - Determinism: the same input gives the same chunk ids on every OS and run.
-- Benchmark: chunk and hash throughput of at least 300 MB/s on one modern laptop core for random data (record the actual number in `docs/STATUS.md`; this is a target, not a gate).
+- Benchmark: chunk and hash throughput of at least 300 MB/s on one modern laptop core for random data (record the actual number in `CHANGELOG.md`; this is a target, not a gate).
 - Dedup benchmark (M4): on a fixture series of 10 successive saves of a DOCX and an XLSX with small edits, record stored bytes for: whole-file storage, default CDC, zip-aware CDC. Target: zip-aware stores at least 3× less than whole-file storage. Record results; do not fail CI on this.
 
 ---
@@ -681,7 +680,7 @@ name = "default"            # "default" | "clinical" (§12)
 path = "D:/OneDrive/Shared/ThesisRemote"
 
 [adapters]
-pdftotext = "auto"          # "auto" | path | "off"
+pdftotext = "auto"          # "auto" | path | "off"; user config only: a repository must not choose a program (§8.6)
 ```
 
 `butler config get|set|list` edits config. Unknown keys produce a warning, not an error.
@@ -788,7 +787,7 @@ Each milestone lists deliverables and acceptance tests. Tests are automated unle
 
 ### M0 — Scaffold
 
-Deliverables: Cargo workspace with all crates as stubs (§5); `rust-toolchain.toml` (stable); `deny.toml` (allow MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode, MPL-2.0 file-level only; deny GPL family); GitHub Actions CI on `windows-latest` and `ubuntu-latest` (macOS optional) running `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all`, `cargo deny check`; `README.md`; `docs/adr/0001-rust-core.md`; `docs/STATUS.md`; `docs/OPEN_QUESTIONS.md`; `CLAUDE.md` updated.
+Deliverables: Cargo workspace with all crates as stubs (§5); `rust-toolchain.toml` (stable); `deny.toml` (allow MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode, MPL-2.0 file-level only; deny GPL family); GitHub Actions CI on `windows-latest` and `ubuntu-latest` (macOS optional) running `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all`, `cargo deny check`; `README.md`; `docs/adr/0001-rust-core.md`; `CHANGELOG.md`; `docs/OPEN_QUESTIONS.md`; `CLAUDE.md` updated.
 
 Acceptance:
 - A1: CI green on both OSes.
@@ -810,7 +809,7 @@ Acceptance:
 ### M2 — Status, index cache, ignore and attributes, partial commit, config
 
 Acceptance:
-- A1: `status` on 10,000 small files with no changes completes in < 1 s (warm cache) on CI Linux; record Windows time in STATUS.md.
+- A1: `status` on 10,000 small files with no changes completes in < 1 s (warm cache) on CI Linux; record Windows time in CHANGELOG.md.
 - A2: Racy-mtime test: modify a file within the same mtime tick as the index write; `status` detects the change.
 - A3: Default ignore patterns hide `~$report.docx`, `.~lock.x.xlsx#`, `model.0001.rvt`, `Thumbs.db`.
 - A4: `commit -m msg path/a` commits only `path/a`; other changes remain in `status`.
@@ -838,7 +837,7 @@ Acceptance:
 - A5: XLSX: editing `Sheet1!B4` from 10 to 12 gives one change with locator `Sheet1!B4`; a formula edit is labelled formula change; recalculated values hidden by default.
 - A6: PPTX: moving slide 3 to position 5 gives one `move`; editing a title gives one `modify` on that slide.
 - A7: ZIP bomb fixture is rejected by limits within 2 s and does not exhaust memory (> 500 MB RSS fails the test).
-- A8 (manual): MK checks diffs on three of his own real files (thesis chapter, load-calculation workbook, review deck) and records findings in STATUS.md.
+- A8 (manual): MK checks diffs on three of his own real files (thesis chapter, load-calculation workbook, review deck) and records findings in CHANGELOG.md.
 
 ### M5 — PDF, image, DICOM adapters; external adapter protocol; HTML diff
 
@@ -934,7 +933,7 @@ Acceptance:
 3. Snapshot tests (`insta`) for ChangeSets and CLI text output.
 4. End-to-end tests (`assert_cmd`) in `tests/e2e/` that run the binary in temp directories.
 5. Fault-injection hooks behind a cargo feature `test-hooks` (crash points in commit, push, lock acquire). Never enabled in release builds.
-6. Benchmarks (`criterion`) for chunking, hashing, status, commit. Results go into STATUS.md per milestone.
+6. Benchmarks (`criterion`) for chunking, hashing, status, commit. Results go into CHANGELOG.md per milestone.
 7. Fixture policy: small files only (< 1 MB each, except one generated large file created at test time). No personal data. DICOM fixtures synthetic or from public de-identified sets with a licence note.
 8. CI time budget: < 15 min per OS. Mark slow tests `#[ignore]` and run them in a nightly job.
 
@@ -973,7 +972,7 @@ Acceptance:
 2. `cargo fmt`, `clippy -D warnings`, `cargo deny` are clean.
 3. Public APIs have doc comments; `docs/FORMAT.md` and `docs/ADAPTER_PROTOCOL.md` match the code.
 4. `CLAUDE.md` lists exact build, test, single-test and lint commands.
-5. `docs/STATUS.md` records what was done, benchmark numbers, known limits and open questions.
+5. `CHANGELOG.md` records what was done, benchmark numbers, known limits and open questions.
 6. The agent writes a short report: files changed, decisions taken, questions for MK.
 
 ---

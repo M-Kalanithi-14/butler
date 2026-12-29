@@ -78,7 +78,7 @@ h2{font-size:1.6rem;line-height:1.25;margin:var(--s1) 0 var(--s1)}h3{font-size:1
 #statusbar[hidden]{display:none}
 /* color-scheme:light = the scheme of a page without its own: an empty frame stays see-through and shows the panel colour of Alfred's theme, not a white canvas */
 iframe{color-scheme:light;width:100%;height:26rem;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
-button,input,select{font:inherit;line-height:1.25;color:inherit;background:var(--panel);border:1px solid var(--ctl-line);border-radius:6px;padding:var(--s3) var(--s4)}
+button,input,select,textarea{font:inherit;line-height:1.25;color:inherit;background:var(--panel);border:1px solid var(--ctl-line);border-radius:6px;padding:var(--s3) var(--s4)}
 input[type=text],input[type=number],select{min-height:44px}
 button{cursor:pointer}
 button:not(:disabled):hover,input:not(:disabled):hover,select:not(:disabled):hover{border-color:var(--accent)}
@@ -199,11 +199,34 @@ body[data-pane=changes] #files,body[data-pane=changes] #files-empty{display:none
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]):not([data-theme=oled]) .warn-box{--w-bg:#3a2f08;--w-text:#ffe9a3;--w-line:#e3b341}}
 :root[data-theme=dark] .warn-box{--w-bg:#3a2f08;--w-text:#ffe9a3;--w-line:#e3b341}
 :root[data-theme=oled] .warn-box{--w-bg:#241b00;--w-text:#ffe9a3;--w-line:#e3b341}
-/* the actions of a version: one row for each, the button and then its own explanation */
+/* the actions of a version: the hint, the one "Actions" button, the names it has, and the box that edits the last message */
 #version-actions{display:grid;grid-template-columns:minmax(0,auto) minmax(8rem,1fr);gap:var(--s2) var(--s4);align-items:center;justify-items:start}
 #version-actions>p:first-child{grid-column:1/-1}
-#v-revert{grid-row:2;grid-column:1}#v-revert-hint{grid-row:2;grid-column:2;margin:0}
-#v-pick{grid-row:3;grid-column:1}
-#v-amend{grid-row:4;grid-column:1}#version-actions>p.meta:not(#v-revert-hint){grid-row:4;grid-column:2;margin:0}
-#v-amend-box{grid-row:5;grid-column:1/-1}
+#v-actions{grid-row:2;grid-column:1}#v-names{grid-row:3;grid-column:1/-1}
+#v-amend-box{grid-row:4;grid-column:1/-1}
+#version-folders{grid-column:1/-1;width:100%;min-width:0}
+#version-folders summary{cursor:pointer;color:var(--accent);padding:var(--s2) 0}
+#saved-folders,#locks-list{max-height:20rem;overflow:auto;overflow-wrap:anywhere}
+#saved-folders li,#locks-list li{justify-content:space-between;padding:var(--s1)}
+#locks-list li>div{flex:1 1 16rem;min-width:0}
+#locks-list .meta{display:block}
 
+
+/* Right-click menu of a changed file (SPEC-011 FR-1) and the rules text in Settings. */
+textarea{width:100%;resize:vertical}
+#ign-text{font-family:ui-monospace,Consolas,monospace;min-height:9rem}
+#ctx{position:fixed;z-index:50;display:flex;flex-direction:column;min-width:min(14rem,92vw);max-width:min(28rem,92vw);background:var(--panel);color:var(--text);border:1px solid var(--ctl-line);border-radius:8px;padding:var(--s1);box-shadow:0 4px 16px #0004}
+#ctx[hidden]{display:none}
+#ctx button{text-align:left;border:1px solid transparent;background:none;padding:var(--s2) var(--s3);overflow-wrap:anywhere}
+#ctx button:hover,#ctx button:focus-visible{border-color:var(--accent);background:var(--accent-bg)}
+
+/* Names and branches (SPEC-011 FR-2, FR-3). */
+#nm-dlg fieldset{display:grid;gap:var(--s1);padding:var(--s3);border:1px solid var(--line);border-radius:6px}
+#nm-dlg .meta{margin:0 0 var(--s2) var(--s5)}
+#v-names li{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
+#ctx{max-height:calc(100vh - 8px);overflow-y:auto}
+#ctx hr{align-self:stretch;border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
+#ctx button.ctx-danger{color:var(--danger)}
+#ctx button[aria-disabled=true]{color:var(--muted);cursor:default}
+#ctx button[aria-disabled=true]:hover{border-color:transparent;background:none}
+#ctx .why{display:block;font-size:.8rem}

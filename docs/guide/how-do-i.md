@@ -63,8 +63,8 @@ modified notes.md (text)
 
 1. Open **Versions**. Select the old version.
 2. Click the file in the list of files.
-3. Press **Save a copy of this version**. This is the safe choice. The file goes in a new folder next to your project.
-4. Or press **Go back to this version (replace)**. Alfred asks first. Your current changes to that file are lost.
+3. Press **Actions** and choose **Save a copy of this version**. This is the safe choice. The file goes in a new folder next to your project.
+4. Or choose **Go back to this version (replace)** in the same list. Alfred asks first. Your current changes to that file are lost.
 
 <!-- tab: Butler -->
 
@@ -92,7 +92,7 @@ Undoing makes a new version. Nothing is deleted.
 
 <!-- tab: Alfred -->
 
-In **Versions**, select the version. Press **Revert this version**. Alfred asks: *Make a new version that undoes this one?* Press OK.
+In **Versions**, select the version. Press **Actions** and choose **Revert this version**. Alfred asks: *Make a new version that undoes this one?* Press OK.
 
 <!-- tab: Butler -->
 
@@ -112,7 +112,7 @@ Revert: [99108178be50]
 
 <!-- tab: Alfred -->
 
-Alfred shows milestones and tags in the list of versions. To make one, use Butler.
+Select the version in **Versions**. Open **Actions**, choose **Name this version**, type `draft-1` and add the message `Ready to share`. Choose **Milestone** for a goal you reached or **Tag** for a label. To remove just the label, open **Actions** beside the name and choose **Delete the name**.
 
 <!-- tab: Butler -->
 
@@ -135,10 +135,12 @@ You can now write `draft-1` wherever an id is wanted.
 <!-- tab: Alfred -->
 
 1. Open **Branches**. Type a name in **New branch name**. Press **Create from current version**.
-2. Press **Switch** beside the new branch.
+2. Open **Actions** beside the new branch and choose **Switch to this branch**.
 3. Work, and save versions as usual.
-4. To go back, press **Switch** beside `main`.
-5. To join the idea in, be on `main`. Press **Merge into current** beside the other branch. Then press **Start merge**.
+4. To go back, use **Actions** beside `main` and choose **Switch to this branch**.
+5. On `main`, open **Actions** beside the other branch. Choose **Merge into the current branch**, then press **Start merge**.
+
+To try an older draft instead, select it in **Versions** and choose **New branch from this version** in **Actions**. Call it `experiment`. The branch's **Actions** list lets you rename it to `new-date` or delete it. If Alfred says versions would disappear, cancel and name any you want to keep first.
 
 <!-- tab: Butler -->
 
@@ -174,7 +176,7 @@ If you do not want the idea, do not merge. To drop the branch, use `butler branc
 
 <!-- tab: Alfred -->
 
-In **Changes**, under **Stashed changes**, type a note and press **Stash changes**. Later press **Restore stashed changes** beside it.
+In **Changes**, under **Stashed changes**, type a note and press **Stash changes**. Later press **Actions** beside the stash and choose **Restore stashed changes**.
 
 <!-- tab: Butler -->
 
@@ -216,7 +218,7 @@ butler search "idea"
 
 <!-- tab: Alfred -->
 
-In **Versions**, select a version and a file. Press **Who changed this?**.
+In **Versions**, select a version and a file. Press **Actions** and choose **Who changed this?**.
 
 <!-- tab: Butler -->
 
@@ -239,7 +241,7 @@ A copy on another drive protects you if your disk breaks. In Butler, such a plac
 
 <!-- tab: Alfred -->
 
-Alfred cannot send versions yet. The buttons **Send (push)** and **Get (pull)** are switched off. Use Butler for this. You can use both programs on the same folder.
+Open **Shared folders** in the menu, press **Add a shared folder...** and choose the folder on the other drive. The folder must exist. Then press **Send (push)**. Alfred says how many new versions it sent. See [Shared folders: send and get](alfred.md#shared-folders-send-and-get).
 
 <!-- tab: Butler -->
 
@@ -293,7 +295,7 @@ Both people use a shared folder, such as a network drive or a cloud folder, as t
 
 <!-- tab: Alfred -->
 
-Alfred cannot send or get yet. Use Butler for sharing. Alfred shows the versions that the other person made, after you use `butler pull`.
+Each person adds the same shared folder on the page **Shared folders**. Press **Send (push)** to hand over your versions and **Get (pull)** to bring in the versions of the other person. If both changed the same file, Alfred opens the merge screen. To start a new copy from a shared folder, use **Copy a shared folder to this computer** on the first screen. See [Shared folders: send and get](alfred.md#shared-folders-send-and-get).
 
 <!-- tab: Butler -->
 
@@ -317,6 +319,26 @@ Unlocked notes.md
 ```
 
 <!-- /tabs -->
+
+## Leave temporary files out of saves
+
+In **Changes**, right-click a new `draft.tmp`. Choose **Never save this file**, its folder or all files of this type. In **Settings**, under **Files that are never saved**, look for `draft.tmp`. To include it again, remove the matching rule and press **Save rules**. Rules do not stop tracking a file already saved.
+
+## Find and release a lock
+
+Choose **Lock** from the **Actions** of `plans/fair.txt` while you check the date. In **Settings**, look under **Project care**, **Locks** for the person's name and note. Choose **Unlock** from your lock's **Actions** when done. To stop using a shared drive, open **Shared folders** and choose **Remove this folder from the list** through its **Actions**. This keeps the files on the drive.
+
+## Get the old plans folder back
+
+Select last week's version. Under **Folders in this version**, open **Actions** beside `plans` and choose **Save a copy of this folder**. Choose an empty folder outside the project. For all the files use the version's **Actions**, then **Save a copy of this version**. To replace files instead, read the warning about unsaved work and cancel if you need to keep it. [See both Actions buttons](alfred.md#restore-a-folder-or-a-whole-version).
+
+## Check a project and make room
+
+In **Settings**, under [Project care](alfred.md#project-care), try **Quick check** first. After moving the project, use **Full check**. If it reports damage, stop. Otherwise **Free disk space** shows a trial first. Cancel if you might need versions no longer on any list. This clean-up is not available in the clinical profile.
+
+## Give a colleague a copy in another format
+
+For a colleague who uses Git, choose **Export as a Git repository** in **Project care**. For a researcher who needs only the approved plan, select that version and open **Actions**, then **Export as a research package (RO-Crate)**. Use a new or empty folder outside the project for each export, for example `club-git` and `club-paper`.
 
 ## Turn on automatic saves
 

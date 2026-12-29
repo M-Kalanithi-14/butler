@@ -26,7 +26,7 @@ One version history for every file in a project folder.
 >
 > **How to update:** run `butler update`, or in Alfred open Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Butler 1.0.0, Alfred 1.0.0 and Alfred 1.1.0 have no update function: [download the newest version](https://m-kalanithi-14.github.io/butler/#download). Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 >
-> **Clinical profile, all versions up to Butler 1.2.1 and Alfred 1.3.1: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
+> **Clinical audit gaps repaired in Butler 1.3.0 and Alfred 1.4.0.** Up to Butler 1.2.1 and Alfred 1.3.1, these actions leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. The repair covers new actions only. On older versions, keep a separate record. Other projects are not affected.
 >
 > **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.1.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
 
@@ -112,7 +112,62 @@ Or get the newest version from the [download part of the website](https://m-kala
 
 Older versions are archived. Do not use them.
 
-The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first. On other systems, build from source.
+The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first.
+
+### Linux x86_64
+
+Linux packages start with Butler 1.3.0 and Alfred 1.4.0. Check that both are on the [release page](https://github.com/M-Kalanithi-14/butler/releases) before using these commands.
+
+For [your account only](docs/guide/install.md#install-for-yourself), download `install.sh` from the Butler release, read it, then run `sh install.sh` without `sudo`. For everyone, use the signed repository below. **Do not keep both copies.** Remove the old copy before switching.
+
+<details>
+<summary>Install for everyone with APT, DNF or Zypper</summary>
+
+In an empty folder, download the repository key and show its fingerprint:
+
+```sh
+curl -fsSLo butler-archive-keyring.asc https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc && gpg --show-keys --with-fingerprint butler-archive-keyring.asc
+```
+
+**Stop if the command fails, more than one key appears or the fingerprint differs from** `C045 C2FA 7D6B AAA2 8231 5FF6 7A54 8B97 9CE6 BBB1`. Check it again if asked to trust a key. Run only the commands for your system. Omit `alfred-butler` for the command line alone.
+
+**Debian, Ubuntu or Mint (APT):**
+
+```sh
+sudo install -Dm644 butler-archive-keyring.asc /etc/apt/keyrings/butler-archive-keyring.asc &&
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/butler-archive-keyring.asc] https://m-kalanithi-14.github.io/butler/repo/apt stable main' | sudo tee /etc/apt/sources.list.d/butler.list &&
+sudo apt update && sudo apt install butler alfred-butler
+```
+
+**Fedora or openSUSE (RPM):** First check the repository file against [the guide](docs/guide/install.md#fedora-and-opensuse-rpm). Both `gpgcheck=1` and `repo_gpgcheck=1` must be present.
+
+```sh
+curl -fsSLo butler.repo https://m-kalanithi-14.github.io/butler/repo/butler.repo && cat butler.repo
+```
+
+**Fedora (DNF):**
+
+```sh
+sudo rpm --import butler-archive-keyring.asc && sudo install -m644 butler.repo /etc/yum.repos.d/butler.repo && sudo dnf install butler alfred-butler
+```
+
+**openSUSE (Zypper):**
+
+```sh
+sudo rpm --import butler-archive-keyring.asc && sudo install -m644 butler.repo /etc/zypp/repos.d/butler.repo && sudo zypper refresh butler && sudo zypper install butler alfred-butler
+```
+
+Check with `butler --version`. Your package manager handles updates. `butler update` shows the command and leaves the installed file alone.
+
+To remove the programs, run `sudo apt remove butler alfred-butler`, `sudo dnf remove butler alfred-butler` or `sudo zypper remove butler alfred-butler`. Your projects, saved versions and settings stay. To stop getting updates from the repository, remove it separately:
+
+- APT: `sudo rm -f /etc/apt/sources.list.d/butler.list /etc/apt/keyrings/butler-archive-keyring.asc && sudo apt update`
+- DNF: `sudo rm -f /etc/yum.repos.d/butler.repo`
+- Zypper: `sudo zypper removerepo butler`
+
+</details>
+
+Arch Linux packages (AUR) and a Homebrew tap for Butler on Linux are planned. Neither is available yet.
 
 ## Quick start
 
@@ -127,13 +182,17 @@ Or open the folder in Alfred and press Save version.
 
 ## Build and run
 
-You need the Rust toolchain pinned in `rust-toolchain.toml`.
+Install Rust with rustup. `rust-toolchain.toml` follows the stable channel, not a fixed version. On Debian 12 or Ubuntu 22.04, install `build-essential` and `pkg-config`. For Alfred, also install `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf`. Allow 2.8 GB of free memory for Alfred and 2 GB for the update tests with `test-hooks`.
+
+Clone the [source repository](https://github.com/M-Kalanithi-14/butler) and run these commands from its root:
 
 ```console
 cargo build --release -p butler-cli
 ./target/release/butler --version
 ./target/release/butler init my-project
 ```
+
+To use `butler` from any folder, run `cargo install --locked --path crates/butler-cli` and put Cargo's `bin` folder on PATH (`export PATH="$HOME/.cargo/bin:$PATH"` on Linux). For the checks, run `cargo install cargo-deny --locked` and `python -m pip install markdown` in a Python 3.11+ virtual environment. See [Contributing](CONTRIBUTING.md#set-up).
 
 The desktop app is outside the root workspace, because it needs a web view (WebView2 on Windows, system web libraries on Linux):
 
@@ -168,6 +227,11 @@ cargo test -p butler-cli --features test-hooks
 cargo deny check
 ```
 
+Alfred window checks (run one at a time from `crates/butler-gui/tests/window`):
+
+- Locks: `npm run test:locks`
+- Restore: `npm run test:restore`
+
 ## Architecture
 
 A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objects, packs), `butler-chunker`, `butler-adapters` and `butler-adapter-proto` (file formats), `butler-remote`, `butler-prov`, `butler-policy`, `butler-shell` (File Explorer menu), `butler-types`, `butler-cli` (the `butler` binary) and `butler-gui` (Alfred, a Tauri app). See `SPEC.md` section 5.
@@ -179,7 +243,7 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Status
 
-The newest versions are Butler 1.2.1 and Alfred 1.3.1 (26 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. Still open: installers for Linux, the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
+The newest versions are Butler 1.2.1 and Alfred 1.3.1 (26 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. For the first Linux versions, see [Install on Linux](docs/guide/install.md#install-on-linux). Still open: the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
 
 ## Contributing
 
@@ -200,3 +264,7 @@ See `CONTRIBUTING.md`.
 MIT OR Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`. Copyright (c) 2026 MK.
 
 For the website voice recordings, see [site/voice/NOTICE.md](site/voice/NOTICE.md).
+
+For third-party licence texts, look for `Butler-THIRD-PARTY.txt` or `Alfred-THIRD-PARTY.txt` in the package or among the [release downloads](https://github.com/M-Kalanithi-14/butler/releases). Earlier releases do not include these files.
+
+To build the notices before packaging, run `python .github/notices.py --download Butler Alfred` with Python 3.11 or newer. This checks the pinned cargo-about download and both lockfiles. For a local Tauri installer or AppImage, pass `--config tauri.notices.conf.json` to `cargo tauri build`.

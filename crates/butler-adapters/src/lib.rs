@@ -37,7 +37,7 @@ pub struct Detection {
     pub confidence: u8,
 }
 
-/// Safety limits for extraction (SPEC §8.2). `timeout` is advisory in M3: see docs/STATUS.md.
+/// Safety limits for extraction (SPEC §8.2). `timeout` is advisory in M3.
 #[derive(Clone, Debug)]
 pub struct Limits {
     pub max_input_bytes: u64,

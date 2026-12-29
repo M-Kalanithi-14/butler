@@ -1,0 +1,339 @@
+name: release-linux
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'alfred-v[0-9]+.[0-9]+.[0-9]+']
+# Serialise tag runs so both product tags extend the same repository snapshot.
+concurrency:
+  group: linux-release-${{ github.ref_type == 'tag' && 'packages' || github.run_id }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  TARGET: x86_64-unknown-linux-musl
+  # On Linux debug data makes butler very large; the update tests hold many copies of it and used up the memory.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CC_x86_64_unknown_linux_musl: musl-gcc
+jobs:
+  packages:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/linux-packages.yml
+  appimage:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'alfred-v')
+    uses: ./.github/workflows/linux-appimage.yml
+  build:
+    if: github.ref_type != 'tag' || startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-22.04
+    outputs:
+      digest: ${{ steps.binary.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo build --locked --release -p butler-cli --target "$TARGET"
+      - uses: ./.github/actions/notices
+        with: { product: Butler }
+      - name: Record the exact musl build for smoke tests and signing
+        id: binary
+        run: |
+          mkdir out
+          cp target/"$TARGET"/release/butler out/butler-x86_64-linux-musl
+          cp Butler-THIRD-PARTY.txt out/
+          cd out
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ $(./butler-x86_64-linux-musl --version) == "butler ${GITHUB_REF_NAME#v}" ]]
+          fi
+          echo "digest=$(sha256sum < butler-x86_64-linux-musl | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          file butler-x86_64-linux-musl
+          ldd butler-x86_64-linux-musl || true
+          ls -l butler-x86_64-linux-musl
+          sha256sum butler-x86_64-linux-musl | tee butler-x86_64-linux-musl.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: butler-linux-musl
+          path: out/*
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: musl-test
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test --all --target "$TARGET" --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test -p butler-cli --features test-hooks --target "$TARGET" --no-fail-fast
+  smoke:
+    needs: build
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu:22.04, ubuntu:24.04, debian:12, debian:13, fedora:latest, archlinux:latest, alpine:latest, opensuse/leap:latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: butler-linux-musl
+          path: work
+      - name: Test files
+        run: |
+          mv work/butler-x86_64-linux-musl work/butler
+          chmod +x work/butler
+          python3 .github/smoke/smoke-files.py work/files
+          cp crates/butler-gui/ui/icon.png work/files/r.png
+          cp .github/smoke/smoke.sh work/smoke.sh
+          chmod -R a+rX work
+      - name: Run in a bare container as a normal user
+        run: docker run --rm --user 1000:1000 -v "$PWD/work:/work:ro" ${{ matrix.image }} sh /work/smoke.sh
+  speed:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: butler-linux-musl
+          path: work
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: glibc
+      - run: cargo build --release -p butler-cli
+      - name: One commit of 2000 small files and of one 200 MB file, musl and glibc
+        run: |
+          chmod +x work/butler-x86_64-linux-musl
+          export HOME="$RUNNER_TEMP/h"; mkdir -p "$HOME"
+          for kind in many big; do
+            for libc in musl glibc; do
+              bin="$PWD/target/release/butler"
+              if [ "$libc" = musl ]; then bin="$PWD/work/butler-x86_64-linux-musl"; fi
+              d=$(mktemp -d "$RUNNER_TEMP/$kind-$libc.XXXXXX"); cd "$d"
+              if [ "$kind" = many ]; then
+                for i in $(seq 1 2000); do echo "file $i $(date +%s%N)" > "f$i.txt"; done
+              else
+                head -c 200000000 /dev/urandom > big.bin
+              fi
+              "$bin" init >/dev/null; "$bin" config set user.name T >/dev/null
+              s=$(date +%s.%N); "$bin" commit -m x >/dev/null; e=$(date +%s.%N)
+              echo "RESULT $kind $libc $(echo "$e - $s" | bc) s"
+              cd - >/dev/null
+            done
+          done
+  sign:
+    needs: [build, smoke, speed, test, packages, appimage]
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.packages.result == 'success' &&
+      needs.test.result == 'success' &&
+      ((startsWith(github.ref_name, 'v') && needs.build.result == 'success' &&
+      needs.smoke.result == 'success' && needs.speed.result == 'success') ||
+      (startsWith(github.ref_name, 'alfred-v') && needs.appimage.result == 'success'))
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ startsWith(github.ref_name, 'v') && 'butler-new' || 'alfred-new' }}
+          path: packages
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ startsWith(github.ref_name, 'v') && 'butler-linux-musl' || 'signed-alfred-appimage' }}
+          path: tested
+      - name: Select tested tag files and check the pinned Tauri signer
+        env:
+          EXPECTED: ${{ needs.build.outputs.digest }}
+        run: bash .github/prepare-linux.sh
+      - name: Sign release files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${TAURI_SIGNING_PRIVATE_KEY:?}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?}"
+          export TAURI_SIGNER="$RUNNER_TEMP/cargo-tauri"
+          python3 .github/linux_release.py build --dir candidate --product "$PRODUCT" --version "$VERSION"
+      - name: Recheck signed assets without the signing key
+        run: |
+          set -eu
+          python3 .github/linux_release.py verify --dir candidate --product "$PRODUCT" --version "$VERSION" > files
+          if [[ $PRODUCT == Butler ]]; then shellcheck candidate/install.sh; fi
+          mkdir ready
+          while IFS= read -r file; do cp "candidate/$file" ready/; done < files
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-${{ github.ref_name }}
+          path: ready/*
+          if-no-files-found: error
+          compression-level: 0
+  repo-apt:
+    needs: [sign, repo-smoke]
+    if: >-
+      !cancelled() && needs.sign.result == 'success' && github.ref_type == 'tag' &&
+      needs.repo-smoke.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      base: ${{ steps.snapshot.outputs.base }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-${{ github.ref_name }}
+          path: release
+      - name: Install repository tools
+        run: sudo apt-get update && sudo apt-get install -y apt-utils gnupg
+      - name: Read the repository snapshot shared by both builds
+        id: snapshot
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/pages-repo"
+          # Only a successful query with no matching ref means a first release.
+          ref=$(git ls-remote --heads origin refs/heads/pages-repo)
+          if [[ -n $ref ]]; then
+            git fetch --depth=1 --no-tags origin refs/heads/pages-repo
+            base=$(git rev-parse FETCH_HEAD)
+            # Reject symlinks, submodules and files outside repo/ before checkout.
+            git ls-tree -r "$base" | awk '!/^100(644|755) blob [0-9a-f]+\trepo\// {print "Unsafe pages-repo tree"; exit 1}' >&2
+            git worktree add --detach "$dir" "$base"
+          else
+            base=empty
+            mkdir "$dir"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Build and sign APT
+        env:
+          REPO_GPG_KEY: ${{ secrets.REPO_GPG_KEY }}
+          REPO_GPG_PASS: ${{ secrets.REPO_GPG_PASS }}
+        run: bash .github/linux/repo/build.sh apt release "$RUNNER_TEMP/pages-repo/repo" C045C2FA7D6BAAA282315FF67A548B979CE6BBB1 "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: repo-apt-${{ github.ref_name }}
+          path: ${{ runner.temp }}/pages-repo/repo/apt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  repo-rpm:
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    needs: [sign, repo-apt]
+    if: >-
+      !cancelled() && needs.sign.result == 'success' && github.ref_type == 'tag' &&
+      needs.repo-apt.result == 'success'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-${{ github.ref_name }}
+          path: release
+      - name: Install repository tools
+        run: sudo apt-get update && sudo apt-get install -y rpm createrepo-c gnupg python3-markdown
+      - name: Prepare the same snapshot for publication
+        env:
+          BASE: ${{ needs.repo-apt.outputs.base }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/pages-repo"
+          if [[ ${BASE:?} == empty ]]; then
+            git worktree add --orphan -b pages-repo "$dir"
+          else
+            git fetch --depth=1 --no-tags origin refs/heads/pages-repo
+            [[ $(git rev-parse FETCH_HEAD) == "$BASE" ]] || { echo 'pages-repo changed during release' >&2; exit 1; }
+            git worktree add --detach "$dir" "$BASE"
+            # Replace the whole APT tree so pruned packages stay deleted.
+            rm -rf -- "$dir/repo/apt"
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: repo-apt-${{ github.ref_name }}
+          path: ${{ runner.temp }}/pages-repo/repo/apt
+      - name: Build and sign RPM
+        env:
+          REPO_GPG_KEY: ${{ secrets.REPO_GPG_KEY }}
+          REPO_GPG_PASS: ${{ secrets.REPO_GPG_PASS }}
+        run: bash .github/linux/repo/build.sh rpm release "$RUNNER_TEMP/pages-repo/repo" C045C2FA7D6BAAA282315FF67A548B979CE6BBB1 "$GITHUB_REF_NAME"
+      - name: Check the complete Pages site including both repositories against 900 MB
+        run: /usr/bin/python3 site/build.py --repo "$RUNNER_TEMP/pages-repo/repo"
+      - name: Publish APT and RPM together
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/pages-repo"
+          git -C "$dir" add -A -f -- repo
+          if ! git -C "$dir" diff --cached --quiet; then
+            git -C "$dir" -c user.name='M-Kalanithi-14' -c user.email='74541319+M-Kalanithi-14@users.noreply.github.com' \
+              commit -m "repo: $GITHUB_REF_NAME APT and RPM"
+          fi
+      - name: Push the repository snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -C "$RUNNER_TEMP/pages-repo" -c credential.helper= \
+            -c 'credential.https://github.com.helper=!gh auth git-credential' \
+            push origin HEAD:refs/heads/pages-repo
+          # A GITHUB_TOKEN push does not trigger the Pages push workflow.
+          gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+  repo-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils gnupg rpm createrepo-c
+      - name: Test both repositories with a throwaway key
+        run: bash .github/smoke/repositories.sh
+  aur:
+    needs: sign
+    if: >-
+      !cancelled() && needs.sign.result == 'success' && github.ref_type == 'tag' &&
+      (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'alfred-v'))
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-${{ github.ref_name }}
+          path: release
+      - name: Update the AUR packages
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: bash .github/smoke/aur-update.sh release
+  brew:
+    needs: sign
+    if: >-
+      !cancelled() && needs.sign.result == 'success' && github.ref_type == 'tag' &&
+      startsWith(github.ref_name, 'v')
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-${{ github.ref_name }}
+          path: release
+      - name: Open a Homebrew tap pull request
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: bash .github/linux/brew/update.sh release

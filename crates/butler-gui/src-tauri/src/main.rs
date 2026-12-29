@@ -24,8 +24,8 @@ async fn call(cmd: String, args: serde_json::Value) -> Result<serde_json::Value,
         let _turn =
             (cmd != "status").then(|| ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner()));
         #[cfg(debug_assertions)]
-        if cmd == "commit" {
-            // test only (not in the release build): makes the save last long enough to close the window during it
+        if matches!(cmd.as_str(), "commit" | "push" | "pull" | "clone") {
+            // test only (not in the release build): makes the save (or Send, Get, Copy) last long enough to close the window during it
             if let Some(ms) = std::env::var("BUTLER_ALFRED_TEST_SLOW_WRITE_MS")
                 .ok()
                 .and_then(|v| v.parse::<u64>().ok())
@@ -167,14 +167,15 @@ async fn update_check(app: tauri::AppHandle) -> Result<Option<serde_json::Value>
     if let Ok(d) = butler_gui::update_dir() {
         butler_gui::update_keep::clear_failed(&d);
     }
-    Ok(newer(&app)
-        .await?
-        .map(|u| serde_json::json!({ "version": u.version, "notes": u.body })))
+    // `managed` (the update command) is set for a copy that a package manager placed: the window then shows the
+    // command and no install button, as for the choices `download` and `install` (see `update_prepare`).
+    Ok(newer(&app).await?.map(
+        |u| serde_json::json!({ "version": u.version, "notes": u.body, "managed": managed_copy() }),
+    ))
 }
 
 /// Only a copy that Alfred itself may replace: not one that Scoop or winget placed (they are told about the news
-/// only), and for `install` not one in Program Files (the installer asks for administrator rights there, so the
-/// user starts it with the button).
+/// only), and for `install` not one in Program Files. The per-user installer cannot update a machine-wide copy.
 fn managed_copy() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     butler_gui::managed_by_package_manager(&exe)
@@ -222,8 +223,8 @@ async fn update_prepare(app: tauri::AppHandle) -> Result<Option<serde_json::Valu
             .map_err(|e| e.to_string())?;
         butler_gui::update_keep::keep(&dir, &update.version, &bytes)?;
     }
-    // In Program Files `install` only downloads: the installer asks Windows for administrator rights. A version
-    // whose installation failed before is only offered ("Try now"), never installed by itself.
+    // In Program Files `install` only downloads: the per-user setup cannot replace this copy.
+    // A version that failed before is only offered ("Try now"), never installed automatically.
     let mode = if butler_gui::update_keep::failed_before(&dir, &update.version) {
         "failed"
     } else if mode == "install" && in_program_files() {
@@ -394,6 +395,12 @@ async fn update_install(
         butler_gui::update_keep::clear_failed(&d);
     }
     let said = |key: &str| butler_gui::message_for(&serde_json::json!({ "lang": lang }), key);
+    // A copy of Scoop, winget, a .deb or an .rpm is never installed over from here, whatever the window shows.
+    if let Some(cmd) = managed_copy() {
+        return Err(said("update.managed")
+            .replace("{v}", &version)
+            .replace("{cmd}", &cmd));
+    }
     let update = newer(&app).await?.ok_or("Alfred is already up to date.")?;
     if update.version != version {
         return Err(format!(
@@ -506,6 +513,21 @@ fn quiet_mode(args: &[String]) -> bool {
     true
 }
 
+/// Test only (debug assertions, not compiled into release builds): runs the script in `BUTLER_ALFRED_TEST_SCRIPT` in
+/// the page once it has loaded, so a CI run without a person can open a folder and save a version.
+fn page_script(webview: &tauri::Webview, load: &tauri::webview::PageLoadPayload<'_>) {
+    #[cfg(debug_assertions)]
+    if matches!(load.event(), tauri::webview::PageLoadEvent::Finished) {
+        if let Some(js) = std::env::var_os("BUTLER_ALFRED_TEST_SCRIPT")
+            .and_then(|f| std::fs::read_to_string(f).ok())
+        {
+            let _ = webview.eval(js);
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = (webview, load);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if quiet_mode(&args) {
@@ -527,6 +549,7 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(EndpointOverride(endpoint))
+        .on_page_load(page_script)
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 hold_close(window, api);

@@ -70,6 +70,22 @@ impl Ignore {
             .map(Ignore)
             .map_err(|e| Error::Internal(e.to_string()))
     }
+    /// The rules the text of a `.butlerignore` would give, or the first line that cannot be read (1-based) and why.
+    pub fn from_text(root: &Path, text: &str) -> std::result::Result<Ignore, (usize, String)> {
+        let mut b = GitignoreBuilder::new(root);
+        for l in DEFAULT_IGNORE.lines() {
+            b.add_line(None, l).map_err(|e| (0, e.to_string()))?;
+        }
+        for (n, l) in text.lines().enumerate() {
+            let l = if n == 0 {
+                l.trim_start_matches('\u{feff}')
+            } else {
+                l
+            };
+            b.add_line(None, l).map_err(|e| (n + 1, e.to_string()))?;
+        }
+        b.build().map(Ignore).map_err(|e| (0, e.to_string()))
+    }
     /// `rel` uses `/` and is relative to the repository root.
     pub fn is_ignored(&self, rel: &str, is_dir: bool) -> bool {
         self.0.matched(Path::new(rel), is_dir).is_ignore()

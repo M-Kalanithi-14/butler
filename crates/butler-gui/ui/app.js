@@ -178,6 +178,9 @@ async function setLang(code, byUser) {
   $('diff').srcdoc = '';
   paintAutosaveCard();
   paintAutosaves();
+  paintSync(state.remotes || []); // shared folders
+  if (state.view === 'settings') loadLocks();
+  if (state.rev) loadFolders(state.rev);
   pollUnfinished().catch(() => {});
   tour.repaint();
   renewTimes();
@@ -230,6 +233,7 @@ function paintStatus(st) {
   const focused = ul.contains(document.activeElement) ? document.activeElement.dataset.path : null;
   const oldPaths = [...ul.querySelectorAll('button')].map((b) => b.dataset.path);
   const [sx, sy, st0] = [scrollX, scrollY, ul.scrollTop];
+  const back = menuBack(ul);
   ul.replaceChildren();
   $('clean').hidden = !st.clean;
   $('other-vcs').hidden = !st.other_vcs;
@@ -243,6 +247,7 @@ function paintStatus(st) {
     const target = [focused, ...oldPaths.slice(at + 1), ...oldPaths.slice(0, at).reverse()].map((p) => rows.find((b) => b.dataset.path === p)).find(Boolean);
     (target || $('h-status')).focus({ preventScroll: true });
   }
+  back();
   ul.scrollTop = st0; scrollTo(sx, sy);
   const names = [...groups.flatMap(([k]) => st[k]), ...st.renamed.map((r) => r.to)];
   // not while a question is open: its Yes would find the file gone
@@ -359,6 +364,7 @@ function paintTimeline(g) {
   state.graph = g;
   state.versions = g.rows.length;
   const tu = $('timeline'), kept = tu.contains(document.activeElement) ? document.activeElement.dataset.id : null; // focus stays on the same version
+  const back = menuBack(tu);
   tu.replaceChildren();
   setEmpty('timeline-empty', g.rows.length === 0);
   $('g-older').hidden = !g.more;
@@ -382,6 +388,8 @@ function paintTimeline(g) {
     const li = tu.lastElementChild; li.dataset.row = i; li.firstElementChild.dataset.id = r.id;
   });
   drawGraph();
+  paintNames();
+  back();
   if (kept) tu.querySelector(`button[data-id="${kept}"]`)?.focus({ preventScroll: true });
 }
 
@@ -501,7 +509,7 @@ function wireGraph() {
     if (!d && e.key !== 'Home' && e.key !== 'End') return;
     e.preventDefault();
     const all = [...slot.querySelectorAll('.gnode')], to = d ? all[all.indexOf(n) + d] : e.key === 'Home' ? all[0] : all[all.length - 1];
-    if (to) { n.tabIndex = -1; to.tabIndex = 0; to.focus({ preventScroll: true }); reveal(Number(to.dataset.row)); }
+    if (to) { n.tabIndex = -1; to.tabIndex = 0; reveal(Number(to.dataset.row)); to.focus({ preventScroll: true }); }
   });
   const bar = $('graph-bar');
   bar.addEventListener('scroll', () => { if (slot.scrollLeft !== bar.scrollLeft) slot.scrollLeft = bar.scrollLeft; });
@@ -540,13 +548,12 @@ async function showReviews() {
   const ul = $('reviews'); ul.replaceChildren();
   setEmpty('reviews-empty', list.length === 0);
   for (const r of list) row(ul, `${r.verdict}: ${r.reviewer}${r.message ? ' — ' + r.message : ''}`, async () => {}, r.valid ? '' : '⚠');
-  $('review-actions').hidden = !state.rev;
 }
 
 // The buttons that change history stay disabled until the answers for the selected version are on screen. If loading
 // fails they are restored from what is known: a version that `show` found can still be reverted; with nothing known they
 // stay disabled, with the reason and "Try again" in view.
-const GUARDED = ['v-revert', 'v-pick', 'v-amend', 'v-amend-save', 'copy', 'replace'];
+const GUARDED = ['v-amend-save', 'v-actions'];
 function loadError(box, text, retry) {
   $(box).hidden = !text;
   if (!text) return;
@@ -568,11 +575,14 @@ function clearFileView() {
   $('history').replaceChildren(); $('history-empty').hidden = true;
   $('blame-list').replaceChildren(); $('blame-box').hidden = true;
   $('file-actions').hidden = true;
+  dropMenu($('file-actions'));
   loadError('f-error', '');
 }
 async function pickVersion(id) {
   const op = begin('version');
-  state.rev = id; clearFileView();
+  state.rev = id; clearFileView(); paintNames();
+  state.vf = null; dropMenu($('version-actions'));
+  $('version-folders').hidden = true; $('saved-folders').replaceChildren();
   for (const b of GUARDED) $(b).disabled = true;
   loadError('v-error', '');
   note('f-note', ''); note('v-note', '');
@@ -581,13 +591,18 @@ async function pickVersion(id) {
     const s = await op.call('show', { rev: id });
     if (!op.live()) return;
     known = true; first = s.first;
+    loadFolders(id);
     $('selected').textContent = s.message;
     $('selected-when').hidden = false; stamp($('selected-when'), `${dateOf(s.time, s.tz_offset_min)}${PH}`, s.time);
     note('v-note', s.first ? 'version.first' : s.merge ? 'version.merge_note' : '');
     const ul = $('files'); ul.replaceChildren();
     $('files-empty').hidden = true;
     // a file removed in this version is restored from the version before it
-    for (const f of s.files) row(ul, f.path, () => pickFile(f.path, id, f.status === 'deleted' ? s.parent : null), state.T[`status.${f.status}`] || f.status, false, icon(f.path));
+    for (const f of s.files) {
+      row(ul, f.path, () => pickFile(f.path, id, f.status === 'deleted' ? s.parent : null), state.T[`status.${f.status}`] || f.status, false, icon(f.path));
+      const b = ul.lastElementChild.firstElementChild;
+      b.dataset.path = f.path; b.dataset.rev = id; b.dataset.from = f.status === 'deleted' ? s.parent || '' : '';
+    }
     $('file-actions').hidden = true;
     $('blame-box').hidden = true;
     markSelected();
@@ -596,44 +611,48 @@ async function pickVersion(id) {
     await showReviews();
   } catch (e) {
     if (!op.live()) return;
-    // the version exists (show worked): Revert stays possible; nothing else is claimed
+    // the version exists (show worked): its list opens, and the entries that need more say so; nothing else is claimed
     $('version-actions').hidden = !known;
-    $('v-revert').disabled = !known || first;
-    revertHint(first);
-    if (known) bindRevert(id, op.repo);
+    if (known) bindVersionList(id, op.repo, { id, repo: op.repo, first, unknown: true });
     loadError('v-error', String(e), () => pickVersion(id));
   }
 }
 
-function bindRevert(id, repo) {
-  $('v-revert').onclick = guard(() => askThen(state.T['version.revert_confirm'], () => act(`revert:${id}`, async (t) => {
-    await afterVersionCommand(t, await t.call('revert', { rev: id }));
-  }, repo)));
-}
+const revertVersion = (id, repo) => askThen(state.T['version.revert_confirm'], () => act(`revert:${id}`, async (t) => {
+  await afterVersionCommand(t, await t.call('revert', { rev: id }));
+}, repo));
 
-// Copy (pick) is offered only for a version off the current branch; edit message only for the latest one.
-// The first version has nothing before it: Revert stays off and the hint says why.
-function revertHint(first) {
-  const h = $('v-revert-hint'), key = first ? 'version.first_revert' : 'version.revert_hint';
-  h.dataset.i18n = key; h.textContent = state.T[key];
+// FR-11, the list of a version. Copy (pick) is possible only for a version off the current branch; edit message only for the
+// latest one; the first version has nothing before it, so Revert is off and says why. `f` holds these facts; `unknown` means
+// that they could not be read (the error and Try again are in view).
+async function versionFacts(id) {
+  if (state.vf?.id === id && state.vf.repo === state.repo && state.vf.unknown) return state.vf; // read again at every opening, except after a failed read
+  const op = begin('vfacts');
+  const [s, tl] = await Promise.all([op.call('show', { rev: id }), op.call('timeline')]);
+  return { id, repo: op.repo, first: s.first, latest: tl.length > 0 && tl[0].id === id, here: tl.some((c) => c.id === id) };
+}
+async function versionMenu(id, repo) {
+  const current = restoreChoice(repo);
+  const facts = await versionFacts(id);
+  return current() ? versionItems(id, repo, facts) : [];
+}
+function bindVersionList(id, repo, f) {
+  state.vf = f;
+  $('v-actions').disabled = false;
+  $('v-actions').setAttribute('aria-label', fillT('act.for', { name: $('selected').textContent }));
+  $('v-actions').onclick = () => { if (pressed($('v-actions'))) return; const r = $('v-actions').getBoundingClientRect(); openMenu($('v-actions'), versionMenu(id, repo), r.left, r.bottom, r.top); };
 }
 async function showVersionActions(id, op, first) {
   const tl = await op.call('timeline');
   if (!op.live()) return;
   const latest = tl.length > 0 && tl[0].id === id;
-  $('v-pick').hidden = tl.some((c) => c.id === id);
-  $('v-amend').disabled = !latest;
-  $('v-amend').title = latest ? '' : state.T['version.amend_only_latest'];
   $('v-amend-msg').value = (tl.find((c) => c.id === id) || {}).message || '';
   $('v-amend-box').hidden = true;
   // the folder and version are bound now, so a later click cannot act on another one
-  bindRevert(id, op.repo);
-  $('v-pick').onclick = guard(() => act(`pick:${id}`, async (t) => afterVersionCommand(t, await t.call('pick', { rev: id })), op.repo));
   $('v-amend-save').dataset.rev = id;
   $('version-actions').hidden = false;
-  $('v-revert').disabled = $('v-pick').disabled = $('v-amend-save').disabled = false;
-  $('v-revert').disabled = first;
-  revertHint(first);
+  $('v-amend-save').disabled = false;
+  bindVersionList(id, op.repo, { id, repo: op.repo, first, latest, here: tl.some((c) => c.id === id) });
 }
 
 // SPEC-004 FR-1: search the history. A hit opens that version's file.
@@ -693,12 +712,7 @@ async function amendLatest() {
   const taken = await begin('amend_files').call('amend_files').catch(() => null);
   const also = !taken ? state.T['version.amend_fail'] : taken.files.length ? fill('version.amend_files', { files: taken.text }) : '';
   await askThen(`${state.T['version.amend_confirm']}${also ? ` ${also}` : ''}`, () => act(`amend:${id}`, async (t) => {
-    try {
-      await t.call('amend', { message, expect: id });
-    } catch (e) {
-      if (t.here()) $('v-amend').disabled = true; // the core refused: the reason is shown below
-      throw e;
-    }
+    await t.call('amend', { message, expect: id });
     t.say(state.T['version.done']);
     if (!t.here()) return;
     state.rev = null; clearFileView();
@@ -712,27 +726,29 @@ async function showStashes() {
   const op = begin('stashes');
   const list = await op.call('stash_list');
   if (!op.live()) return;
-  const ul = $('stashes'); ul.replaceChildren();
+  const ul = $('stashes'), back = menuBack(ul); ul.replaceChildren();
   setEmpty('stash-empty', list.length === 0);
   for (const s of list) {
     const li = document.createElement('li'); li.className = 'row';
     const name = document.createElement('span');
     stamp(name, `${s.message || s.id.slice(0, 12)} · ${dateOf(s.time, 0)}${PH}`, s.time);
-    const pop = document.createElement('button'); pop.textContent = state.T['stash.restore'];
-    pop.onclick = guard(() => act(`stash_pop:${s.id}`, async (t) => {
-      const r = await t.call('stash_pop', { id: s.id });
-      if (r.conflicts.length) return afterVersionCommand(t, r);
-      t.say(withNotes(state.T['stash.restored'], r));
-      if (t.here()) await refresh();
-    }, op.repo));
-    const drop = document.createElement('button'); drop.textContent = state.T['stash.drop'];
-    drop.onclick = guard(() => askThen(state.T['stash.drop_confirm'], () => act(`stash_drop:${s.id}`, async (t) => {
-      await t.call('stash_drop', { id: s.id });
-      t.say(state.T['stash.deleted']);
-      if (t.here()) await showStashes();
-    }, op.repo)));
-    li.append(name, pop, drop); ul.append(li);
+    // FR-11: one list for a stash, by the button and by right-click
+    li.append(name, actionsFor(li, s.message || s.id.slice(0, 12), () => [
+      { text: state.T['stash.restore'], run: () => act(`stash_pop:${s.id}`, async (t) => {
+        const r = await t.call('stash_pop', { id: s.id });
+        if (r.conflicts.length) return afterVersionCommand(t, r);
+        t.say(withNotes(state.T['stash.restored'], r));
+        if (t.here()) await refresh();
+      }, op.repo) },
+      { text: state.T['stash.drop'], danger: true, run: () => askThen(state.T['stash.drop_confirm'], () => act(`stash_drop:${s.id}`, async (t) => {
+        await t.call('stash_drop', { id: s.id });
+        t.say(state.T['stash.deleted']);
+        if (t.here()) await showStashes();
+      }, op.repo)) },
+    ]));
+    ul.append(li);
   }
+  back();
 }
 
 // SPEC-004 FR-8: merge screen. Preview first; with conflicts, a list of files and a side-by-side view.
@@ -772,10 +788,18 @@ async function renderConflicts() {
   const left = st.conflicted.length;
   $('merge-left').textContent = state.T['merge.left'].replace('{n}', left);
   $('merge-finish').disabled = left > 0;
-  const ul = $('merge-conflicts'); ul.replaceChildren();
-  for (const p of st.conflicted) row(ul, p, () => showSide(p), '', p === state.mergeFile, icon(p));
+  const ul = $('merge-conflicts'), back = menuBack(ul); ul.replaceChildren();
+  for (const p of st.conflicted) { row(ul, p, () => showSide(p), '', p === state.mergeFile, icon(p)); ul.lastElementChild.firstElementChild.dataset.path = p; }
   $('merge-side').hidden = !st.conflicted.includes(state.mergeFile);
+  if ($('merge-side').hidden) dropMenu($('merge-side'));
+  back();
 }
+// FR-11: the list of a file with a merge conflict; the harmless entry first, the two that choose a side after the line
+const conflictItems = (path, repo) => [
+  { text: state.T['merge.mark'], run: () => resolveFile(path, 'mark_resolved', repo) },
+  { text: state.T['merge.keep_mine'], danger: true, run: () => resolveFile(path, 'keep_mine', repo) },
+  { text: state.T['merge.keep_theirs'], danger: true, run: () => resolveFile(path, 'keep_theirs', repo) },
+];
 
 async function showSide(path) {
   state.mergeFile = path;
@@ -784,9 +808,8 @@ async function showSide(path) {
   if (!op.live() || state.mergeFile !== path) return;
   $('notice').textContent = d.warnings.join(' ');
   $('merge-file').textContent = path;
-  $('keep-mine').onclick = guard(() => resolveFile(path, 'keep_mine', op.repo));
-  $('keep-theirs').onclick = guard(() => resolveFile(path, 'keep_theirs', op.repo));
-  $('mark-resolved').onclick = guard(() => resolveFile(path, 'mark_resolved', op.repo));
+  $('merge-actions').setAttribute('aria-label', fillT('act.for', { name: path }));
+  $('merge-actions').onclick = () => { if (pressed($('merge-actions'))) return; const r = $('merge-actions').getBoundingClientRect(); openMenu($('merge-actions'), conflictItems(path, op.repo), r.left, r.bottom, r.top); };
   $('side-mine').srcdoc = withScheme(d.mine);
   $('side-theirs').srcdoc = withScheme(d.theirs);
   await renderConflicts();
@@ -797,7 +820,7 @@ function resolveFile(path, mode, owner) {
     await t.call('resolve', { path, mode });
     t.say(state.T['merge.resolved']);
     if (!t.here()) return;
-    state.mergeFile = null;
+    if (state.mergeFile === path) state.mergeFile = null;
     await renderConflicts();
   }, owner);
   return mode === 'keep_theirs' ? askThen(state.T['merge.keep_theirs_confirm'], go) : go();
@@ -998,7 +1021,7 @@ async function loadAutosaves(more) {
   paintAutosaveCard();
 }
 function paintAutosaves() {
-  const A = state.as, host = $('autosaves');
+  const A = state.as, host = $('autosaves'), back = menuBack(host);
   host.replaceChildren();
   const clinical = !!(A.flags && A.flags.clinical);
   $('as-clinical-list').hidden = !clinical;
@@ -1019,6 +1042,25 @@ function paintAutosaves() {
   $('as-more-row').hidden = !A.more;
   $('as-shown').textContent = A.flags ? fill('autosaves.shown', { n: A.items.length, m: A.flags.count }) : '';
   if (A.sel) paintAutosaveDetail();
+  back();
+}
+// FR-11: the list of an autosave, from its row (right-click) and from its details (button): the same entries. Entries that cannot
+// be used now stay, grey, with the reason. The four that change something open the panel that says first what will happen;
+// "bring back" and "delete" replace or remove something, so they stand last.
+function autosaveItems(i) {
+  const clinical = !!(state.as.flags && state.as.flags.clinical), why = clinical ? state.T['act.clinical'] : '';
+  const go = (f) => async () => {
+    if (state.as.sel?.id !== i.id) { if (!state.as.items.some((x) => x.id === i.id)) return; await selectAutosave(i); }
+    return f();
+  };
+  const panel = (m) => go(() => openAutosavePanel(m));
+  return [
+    { text: state.T['autosaves.look'], off: why || (i.based_on ? '' : state.T['autosaves.no_base']), run: go(lookAutosave) },
+    { text: state.T['autosaves.copy'], off: why, run: panel('copy') },
+    { text: state.T['autosaves.version'], off: why, run: panel('version') },
+    { text: state.T['autosaves.bring'], danger: true, off: why, run: panel('bring') },
+    { text: state.T['autosaves.delete'], danger: true, run: panel('delete') },
+  ];
 }
 function paintAutosaveDetail() {
   const A = state.as, i = A.sel, clinical = !!(A.flags && A.flags.clinical);
@@ -1027,12 +1069,12 @@ function paintAutosaveDetail() {
   stamp($('as-detail-title'), fill('autosaves.selected', { when: `${longDate(i.time)} ${clock(i.time)}${PH}`, branch: i.branch }), i.time);
   $('as-detail-sum').textContent = asSummary(i);
   $('as-detail-note').hidden = clinical || !!i.based_on;
-  for (const id of ['as-look', 'as-bring', 'as-copy', 'as-version']) $(id).hidden = clinical;
-  $('as-look').disabled = !i.based_on;
+  $('as-menu').setAttribute('aria-label', fillT('act.for', { name: $('as-detail-title').textContent }));
   if (A.mode) paintAutosavePanel();
 }
 function closeAutosaveDetail() {
   state.as.sel = null; state.as.mode = null;
+  dropMenu($('as-detail'));
   $('as-detail').hidden = $('as-panel').hidden = $('as-diff').hidden = true;
   $('as-diff').srcdoc = '';
 }
@@ -1166,12 +1208,11 @@ async function pickFile(path, rev, from) {
   state.file = path; state.pick = rev; state.src = from || rev;
   note('f-note', from ? 'file.deleted_note' : '');
   if (!rev) note('v-note', '');
-  $('copy').disabled = $('replace').disabled = true; // until this file's answers are on screen
+  $('f-actions').disabled = true; // until this file's answers are on screen
   $('notice').textContent = '';
   $('selected').textContent = path;
   $('selected-when').hidden = true;
   $('file-actions').hidden = false;
-  $('copy').hidden = $('replace').hidden = !rev;
   loadError('f-error', '');
   const problems = [];
   try {
@@ -1186,16 +1227,17 @@ async function pickFile(path, rev, from) {
     if (!op.live()) return;
   } catch (e) { if (!op.live()) return; problems.push(String(e)); }
   // the file came from a list of this version or folder, so restoring it is valid whatever the preview said
-  $('copy').disabled = $('replace').disabled = false;
+  $('f-actions').disabled = false;
+  $('f-actions').setAttribute('aria-label', fillT('act.for', { name: path }));
+  $('f-actions').onclick = () => { if (pressed($('f-actions'))) return; const r = $('f-actions').getBoundingClientRect(); openMenu($('f-actions'), fileItems(path, rev, from, op.repo), r.left, r.bottom, r.top); };
   const ul = $('history'); ul.replaceChildren();
   $('history-empty').hidden = hist.length > 0;
   for (const h of hist) row(ul, h.message, () => pickFile(path, h.id), { tmpl: `${h.author} · ${dateOf(h.time, h.tz_offset_min)}${PH}`, t: h.time });
   loadError('f-error', problems.join(' '), () => pickFile(path, rev, from));
 }
 
-// Restores the file that was shown, from the version that was shown, in the folder that was open when the user pressed the button.
-function restore(mode) {
-  const rev = state.src, path = state.file, owner = state.repo;
+// Restores a file from a version, in the folder that was open when the user opened the list.
+function restore(mode, rev, path, owner) {
   const go = () => act(`restore:${mode}:${path}`, async (t) => {
     const r = await t.call('restore', { rev, path, mode });
     t.say(withNotes(r.to ? `${state.T['restore.copied']} ${r.to}` : `${state.T['restore.done']} ${r.restored.join(', ')}`, r));
@@ -1204,13 +1246,82 @@ function restore(mode) {
   return mode === 'replace' ? askThen(state.T['restore.confirm'], go) : go();
 }
 
+// A saved folder has its own Actions, even when no file in it changed since the parent version.
+async function loadFolders(rev) {
+  const op = begin('folders'), opened = seq.open;
+  const current = () => op.live() && seq.open === opened && state.rev === rev;
+  let paths;
+  try { paths = await op.call('restore_folders', { rev }); }
+  catch (e) { if (current()) loadError('v-error', String(e), () => pickVersion(rev)); return; }
+  if (!current()) return;
+  const ul = $('saved-folders'), back = menuBack(ul);
+  ul.replaceChildren();
+  for (const path of paths) {
+    const li = document.createElement('li'); li.className = 'row';
+    li.append(path, actionsFor(li, path, () => current() ? restoreItems(rev, path, op.repo) : []));
+    ul.append(li);
+  }
+  $('version-folders').hidden = !paths.length;
+  back();
+}
+
+// A right-click may be on a different version from the selected one. Keep its id and the original
+// selection throughout the menu, chooser, preview and question, even if a project is closed and reopened.
+function restoreChoice(repo) {
+  const opened = seq.open, choice = askKey(), version = seq.version;
+  return () => state.repo === repo && seq.open === opened && seq.version === version && askKey() === choice;
+}
+// The same stopped change that blocks unlock also blocks a whole-project replacement.
+function recoveryReason(repo) {
+  const banner = $('recover-banner');
+  if (banner.hidden || banner.dataset.repo !== repo) return '';
+  const key = { locked: 'recover.err.locked', damaged: 'recover.err.damaged' }[banner.dataset.state];
+  return state.T[key || 'recover.refused'];
+}
+function restoreItems(rev, path, repo) {
+  const current = restoreChoice(repo), copy = state.T[path === '.' ? 'restore.copy' : 'restore.folder_copy'];
+  const run = (what, fn) => current() && careStep(what, fn, repo, 'crate-working');
+  return [
+    { text: copy, run: async () => {
+      if (!current()) return;
+      const to = await window.__TAURI__.dialog.open({ directory: true, title: state.T['restore.choose'] });
+      if (!to) return;
+      return run(copy, async (t) => {
+        const r = await t.call('restore_copy', { rev, path, to, lang: lang() });
+        t.say(withNotes(`${state.T['restore.copied']} ${r.to}`, r));
+      });
+    } },
+    { text: state.T['restore.replace'], danger: true, off: path === '.' ? recoveryReason(repo) : '', run: async () => {
+      let p;
+      await run(state.T['restore.check'], async (t) => { p = await t.call('restore_preview', { rev, path, lang: lang() }); });
+      if (!p || !current()) return;
+      await askThen(restoreQuestion(p, path), () => run(state.T['restore.working'], async (t) => {
+        const r = await t.call('restore_replace', { rev: p.rev, path, stamp: p.stamp, lang: lang() });
+        t.say(withNotes(fillT('restore.finished', { n: r.restored.length }), r));
+        if (current()) await refresh();
+      }));
+    } },
+  ];
+}
+function restoreQuestion({ rev, unsaved }, path) {
+  const q = fillT(path === '.' ? 'restore.version_q' : 'restore.folder_q', { rev: rev.slice(0, 12), folder: path });
+  if (!unsaved.length) return q;
+  const names = unsaved.slice(0, 10);
+  if (unsaved.length > 10) names.push(fillT('care.check.more', { n: unsaved.length - 10 }));
+  return [q, '', fillT('restore.unsaved', { n: unsaved.length }), ...names].join('\n');
+}
+
 async function open(path) {
   const tk = (seq.open = (seq.open || 0) + 1);
   await at(path).call('open');
   if (seq.open !== tk) return; // a newer open started
+  closeCtx(false);
+  $('care-locks').hidden = true; $('locks-list').replaceChildren();
+  $('locks-hint').textContent = ''; $('locks-retry').hidden = true;
   // nothing selected in another folder carries over (its version ids do not exist here)
-  if (state.repo !== path) { state.rev = state.file = state.pick = state.src = state.mergeFile = null; note('v-note', ''); note('f-note', ''); state.limit = 100; syncErr = false; graphSig = ''; clearFileView(); hideRecover(); state.as = freshAutosaves(); closeAutosaveDetail(); paintAutosaveCard(); $('version-actions').hidden = $('file-actions').hidden = $('blame-box').hidden = true; $('review-actions').hidden = true; }
+  if (state.repo !== path) { state.rev = state.file = state.pick = state.src = state.mergeFile = null; note('v-note', ''); note('f-note', ''); state.limit = 100; syncErr = false; graphSig = ''; clearFileView(); hideRecover(); state.as = freshAutosaves(); closeAutosaveDetail(); paintAutosaveCard(); $('version-actions').hidden = $('file-actions').hidden = $('blame-box').hidden = true; }
   state.repo = path;
+  state.remotes = []; setSyncButtons(); loadSync().catch(() => {}); // shared folders of this project
   $('bar-repo').textContent = path; // nothing of the folder before stays in the footer
   localStorage.setItem('recent', JSON.stringify([path, ...recent().filter((p) => p !== path)].slice(0, 8)));
   $('app').hidden = $('statusbar').hidden = false;
@@ -1236,7 +1347,7 @@ async function showBranches() {
   let list;
   try { list = await op.call('branches'); } catch (e) { if (op.live()) { $('branches').replaceChildren(); setEmpty('branches-empty', true, e); } throw e; }
   if (!op.live()) return;
-  const ul = $('branches'); ul.replaceChildren();
+  const ul = $('branches'), back = menuBack(ul); ul.replaceChildren();
   setEmpty('branches-empty', list.length === 0);
   for (const b of list) {
     const li = document.createElement('li');
@@ -1246,31 +1357,33 @@ async function showBranches() {
     if (b.current) name.setAttribute('aria-current', 'true');
     li.append(name);
     const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = b.subject; li.append(meta);
-    if (!b.current) {
-      const sw = document.createElement('button'); sw.textContent = state.T['branches.switch'];
-      const done = async (t, r) => {
-        t.say(withNotes(state.T['branch.switched'], r));
-        if (t.here()) { clearFileView(); await refresh(); await showBranches(); }
-      };
-      sw.onclick = guard(async () => {
-        let carry = false; // the first try changes nothing when the folder has unsaved changes; then the user is asked
-        await act(`switch:${b.name}`, async (t) => {
-          let r;
-          try { r = await t.call('switch', { name: b.name }); } catch (e) {
-            if (!/uncommitted|not committed/.test(String(e))) throw e;
-            carry = true;
-            return;
-          }
-          await done(t, r);
-        }, op.repo);
-        if (carry) await askThen(state.T['branches.carry'], () => act(`switch:${b.name}:carry`, async (t) => done(t, await t.call('switch', { name: b.name, carry: true })), op.repo));
-      });
-      const mg = document.createElement('button'); mg.textContent = state.T['branches.merge'];
-      mg.onclick = guard(() => showMerge(b.name));
-      li.append(sw, mg);
-    }
+    const done = async (t, r) => {
+      t.say(withNotes(state.T['branch.switched'], r));
+      if (t.here()) { clearFileView(); await refresh(); await showBranches(); }
+    };
+    const goTo = async () => {
+      let carry = false; // the first try changes nothing when the folder has unsaved changes; then the user is asked
+      await act(`switch:${b.name}`, async (t) => {
+        let r;
+        try { r = await t.call('switch', { name: b.name }); } catch (e) {
+          if (!/uncommitted|not committed/.test(String(e))) throw e;
+          carry = true;
+          return;
+        }
+        await done(t, r);
+      }, op.repo);
+      if (carry) await askThen(state.T['branches.carry'], () => act(`switch:${b.name}:carry`, async (t) => done(t, await t.call('switch', { name: b.name, carry: true })), op.repo));
+    };
+    const here = b.current ? state.T['br.current'] : '';
+    li.append(actionsFor(li, b.name, () => [
+      { text: state.T['br.switch'], off: here, run: goTo },
+      { text: state.T['br.merge'], off: here, run: () => showMerge(b.name) },
+      { text: state.T['br.rename'], run: () => openNm(renameCfg(b.name, op.repo)) },
+      { text: fill('br.delete', { name: b.name }), danger: true, off: here, run: () => deleteBranch(b.name, op.repo) },
+    ]));
     ul.append(li);
   }
+  back();
 }
 
 // What was chosen in Versions (version, file, buttons, comparison) does not carry over to Changes, nor the other way round.
@@ -1281,6 +1394,7 @@ function dropChoice() {
   note('v-note', ''); note('f-note', '');
   $('files').replaceChildren(); $('files-empty').hidden = false;
   $('version-actions').hidden = $('v-amend-box').hidden = true;
+  dropMenu($('version-actions'));
   markSelected();
 }
 async function showView(v) {
@@ -1295,6 +1409,7 @@ async function showView(v) {
   });
   if (v === 'home') renderRecent();
   if (v === 'branches') await showBranches();
+  if (v === 'sync') await loadSync(); // shared folders
   if (v === 'settings') await loadSettings();
   if (v === 'versions' && state.repo) loadAutosaves().catch(fail);
   if (v === 'changes' || v === 'versions') syncHistory().catch(() => {});
@@ -1307,6 +1422,483 @@ function applyTheme(t) {
   rethemeFrames();
 }
 
+// Names for versions and branch changes (SPEC-011 FR-2, FR-3). The engine checks every name; the window only asks, and a
+// name it refuses stays in the dialog with the reason. `nm` is what the open dialog does; a dialog that was closed, or
+// whose folder is not open any more, takes no result.
+let nm = null;
+function openNm(c) {
+  nm = c;
+  $('nm-title').textContent = c.title; $('nm-intro').textContent = c.intro; $('nm-label').textContent = c.label;
+  $('nm-name').value = c.value || ''; $('nm-msg').value = '';
+  document.querySelector('input[name=nm-kind][value=milestone]').checked = true;
+  $('nm-extra').hidden = !c.extra; $('nm-error').hidden = true;
+  $('nm-dlg').showModal(); $('nm-name').focus();
+}
+const closeNm = (c) => { if (nm === c) $('nm-dlg').close(); };
+const nameCfg = (id, repo) => ({
+  title: state.T['vname.button'], intro: state.T['nm.name_intro'], label: state.T['nm.name'], extra: true, repo, key: `name:${id}`,
+  go: async (t, v) => { await t.call('name_version', { rev: id, ...v }); return state.T['vname.saved']; },
+  after: () => renderTimeline(),
+});
+const branchCfg = (id, repo) => ({
+  title: state.T['vbranch.button'], intro: state.T['nm.branch_intro'], label: state.T['nm.branch_name'], extra: false, repo, key: `branch_from:${id}`,
+  go: async (t, v) => { await t.call('branch_create', { name: v.name, rev: id }); return fill('vbranch.done', { name: v.name }); },
+  after: () => renderTimeline(),
+});
+const renameCfg = (old, repo) => ({
+  title: fill('nm.rename_title', { name: old }), intro: state.T['nm.rename_intro'], label: state.T['nm.rename_name'], value: old, extra: false, repo, key: `rename:${old}`,
+  go: async (t, v) => {
+    await t.call('branch_rename', { old, name: v.name });
+    if (t.here() && state.mergeBranch === old) state.mergeBranch = v.name;
+    return fill('brename.done', { name: v.name });
+  },
+  after: async () => { await refresh(); await showBranches(); },
+});
+function wireNm() {
+  $('nm-dlg').addEventListener('close', () => { nm = null; });
+  $('nm-form').onsubmit = guard((e) => {
+    e.preventDefault(); // the dialog stays open until the engine has accepted the name
+    const c = nm;
+    if (!c || e.submitter?.value !== 'ok') return $('nm-dlg').close();
+    const name = $('nm-name').value.trim(), show = (m) => { $('nm-error').textContent = m; $('nm-error').hidden = false; };
+    if (!name && !c.optional) { show(state.T['nm.empty']); return $('nm-name').focus(); }
+    $('nm-error').hidden = true;
+    const v = { name, message: $('nm-msg').value, kind: document.querySelector('input[name=nm-kind]:checked').value };
+    return act(c.key, async (t) => {
+      let done;
+      try { done = await c.go(t, v); } catch (err) {
+        if (t.here() && nm === c) return show(String(err));
+        closeNm(c);
+        return t.fail(err);
+      }
+      closeNm(c);
+      t.say(done);
+      if (t.here()) await c.after(t);
+    }, c.repo);
+  });
+}
+// The names on the selected version, each with a button that deletes the name only.
+// The review actions need a message and a key: the message is typed in the same small window as a name (`optional`: it may stay empty).
+const reviewCfg = (verdict, key, id, repo) => ({
+  title: state.T[key], intro: state.T['review.intro'], label: state.T['review.message'], extra: false, optional: true, repo, key: `review:${id}:${verdict}`,
+  go: async (t, v) => { await t.call('review', { rev: id, verdict, message: v.name }); return state.T['review.saved']; },
+  after: async () => { await renderTimeline(); await showReviews(); },
+});
+// FR-11, the list of a version (`f`: versionFacts). The one place where the message of a review is asked is the small window above.
+const versionItems = (id, repo, f) => {
+  const unknown = f.unknown ? state.T['act.unknown'] : '', review = (verdict, key) => ({ text: state.T[key], run: () => openNm(reviewCfg(verdict, key, id, repo)) });
+  const [copy, replace] = restoreItems(id, '.', repo);
+  return [
+    { text: state.T['vname.button'], run: () => openNm(nameCfg(id, repo)) },
+    { text: state.T['vbranch.button'], run: () => openNm(branchCfg(id, repo)) },
+    copy,
+    careCrateItem(id, repo), // Project care
+    { text: state.T['version.pick'], off: unknown || (f.here ? state.T['act.pick_here'] : ''),
+      run: () => act(`pick:${id}`, async (t) => afterVersionCommand(t, await t.call('pick', { rev: id })), repo) },
+    { text: state.T['version.amend'], off: unknown || (f.latest ? '' : state.T['version.amend_only_latest']),
+      run: async () => { if (state.rev !== id) await pickVersion(id); if (state.rev === id) { $('v-amend-box').hidden = false; $('v-amend-msg').focus(); } } },
+    review('request', 'review.request'), review('approve', 'review.approve'), review('comment', 'review.comment'), review('changes', 'review.changes'),
+    { text: state.T['version.revert'], off: f.first ? state.T['version.first_revert'] : '', run: () => revertVersion(id, repo) },
+    replace,
+  ];
+};
+function paintNames() {
+  const ul = $('v-names'), r = state.rev && state.graph?.rows.find((x) => x.id === state.rev), repo = state.repo;
+  const back = menuBack(ul);
+  ul.replaceChildren();
+  if (!r) return;
+  for (const [kind, list] of [['milestone', r.milestones], ['tag', r.tags]]) {
+    for (const n of list) {
+      const li = document.createElement('li'), what = state.T[`chip.${kind}`];
+      li.append(`${what} ${n}`);
+      li.append(actionsFor(li, `${what} ${n}`, () => [{ text: fill('vname.delete', { name: n }), danger: true,
+        run: () => askThen(fill('vname.delete_q', { kind: what, name: n }), () => act(`name_delete:${kind}:${n}`, async (t) => {
+          await t.call('name_delete', { name: n, kind });
+          t.say(state.T['vname.deleted']);
+          if (t.here()) await renderTimeline();
+        }, repo)) }]));
+      ul.append(li);
+    }
+  }
+  back();
+}
+// Delete a branch: the engine says how many versions only this branch holds. None: one question. Some: a second question
+// with the number. The deletion carries the tip and the number that were asked about; the engine refuses if either moved.
+const deleting = new Set();
+async function deleteBranch(name, repo) {
+  const k = `${repo}|${name}`;
+  if (deleting.has(k)) return; // a double click
+  deleting.add(k);
+  try {
+    const op = begin('branch_loss');
+    if (op.repo !== repo) throw new Error(state.T['write.stale']);
+    const l = await op.call('branch_loss', { name });
+    if (!op.live()) return;
+    if (l.refused) { $('notice').textContent = fill('bdel.clinical', { name, n: l.only_here }); return; }
+    if (!(await ask(fill('bdel.q', { name })))) return;
+    if (l.only_here > 0 && !(await ask(fill('bdel.q2', { name, n: l.only_here })))) return;
+    if (state.repo !== repo) return;
+    await act(`branch_delete:${name}`, async (t) => {
+      await t.call('branch_delete', { name, tip: l.tip, lost: l.only_here });
+      t.say(fill('bdel.done', { name }));
+    }, repo);
+    if (state.repo === repo) { await refresh(); await showBranches(); }
+  } finally { deleting.delete(k); }
+}
+
+// FR-11, the list of a file. `pick` is the version it is shown in (none: the file in the folder), `from` the version that has
+// it when the file was removed there. Saving a copy and going back need a version; going back replaces the file, so it is last.
+function fileItems(path, pick, from, repo) {
+  const src = from || pick, lock = (cmd, done) => act(`${cmd}:${path}`, async (t) => {
+    try { await t.call(cmd, { path, lang: lang() }); }
+    catch (e) {
+      // A missing drive has the same inline explanation here as it does in Project care.
+      const list = t.here() && await t.call('locks', { lang: lang() }).catch(() => null);
+      if (list?.missing) return t.say(list.hint);
+      throw e;
+    }
+    t.say(state.T[done]);
+  }, repo);
+  const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  const ext = (path.split('/').pop().match(/^.+\.([^.]+)$/) || [])[1];
+  const never = (kind, text, p) => ({ text, run: () => act('ignore', async (t) => {
+    const r = await t.call('ignore_add', { kind, path: p || path });
+    const what = r.added ? 'ign.done' : 'ign.exists';
+    t.say(fillT(what, { line: r.line }) + (r.tracked.length ? ` ${fillT('ign.tracked', { n: r.tracked.length })}` : ''));
+    if (t.here()) await refresh();
+    // the Settings text is new again, unless the person has changed it: then it stays and the stamp refuses an old save
+    if (t.here() && state.ignRepo === state.repo) await loadIgnore('auto');
+  }, repo) });
+  return [
+    { text: state.T['blame.button'], run: async () => { if (state.file !== path || state.pick !== (pick || null) || state.src !== (src || null)) await pickFile(path, pick || null, from || undefined); if (state.file === path) await showBlame(); } },
+    { text: state.T['lock.button'], run: () => lock('lock', 'lock.done') },
+    { text: state.T['unlock.button'], run: () => lock('unlock', 'unlock.done') },
+    ...(pick ? [{ text: state.T['restore.copy'], run: () => restore('copy', src, path, repo) }] : []),
+    never('file', state.T['ctx.file']),
+    ...(dir ? [never('folder', fillT('ctx.folder', { folder: dir }), dir)] : []),
+    ...(ext ? [never('type', fillT('ctx.type', { type: `*.${ext}` }))] : []),
+    ...(pick ? [{ text: state.T['restore.replace'], danger: true, run: () => restore('replace', src, path, repo) }] : []),
+  ];
+}
+// "Never save ..." (SPEC-011 FR-1): the right-click menu of a changed file and the rules text in Settings. The rules
+// are read, checked and written by the engine (ignore_get, ignore_add, ignore_set); the window only asks.
+let ctxFrom = null;
+function closeCtx(back) {
+  const m = $('ctx');
+  if (m.hidden) return;
+  m.hidden = true; m.replaceChildren();
+  ctxFrom?.setAttribute?.('aria-expanded', 'false');
+  if (back && ctxFrom?.isConnected) ctxFrom.focus();
+  ctxFrom = null;
+}
+// A thing whose button is gone or changed takes its open list with it.
+const dropMenu = (box) => { if (ctxFrom && box.contains(ctxFrom)) closeCtx(false); };
+// The list of a thing that is drawn again closes, and the focus goes to the new button of the same thing, if there is one.
+const menuBack = (box) => {
+  const f = ctxFrom && box.contains(ctxFrom) ? ctxFrom : null;
+  if (!f) return () => {};
+  const q = f.dataset.path ? `button[data-path="${CSS.escape(f.dataset.path)}"]` : f.dataset.id ? `button[data-id="${f.dataset.id}"]` : `button[aria-label="${CSS.escape(f.getAttribute('aria-label'))}"]`;
+  closeCtx(false);
+  return () => box.querySelector(q)?.focus({ preventScroll: true });
+};
+// A click on the button of an open list closes it: the pointer-down already did, so that click opens nothing. Only a primary
+// press counts, and only for a moment: a right-click or a press that never ends in a click leaves nothing behind.
+const pressed = (b) => { const t = Number(b.dataset.was || 0); delete b.dataset.was; return Date.now() - t < 1500; };
+const fillT = (k, v) => Object.entries(v).reduce((t, [n, x]) => t.replace(`{${n}}`, () => x), state.T[k] || '');
+// The one list of actions of a thing (a changed file, a version, a name, a branch). `items`: { text, run, danger, off }.
+// A dangerous entry (it deletes something) stands at the end after a line and has the danger colour; its words say it too.
+// `off` is the reason an entry is not possible now: it stays, greyed, reachable with the arrow keys, and does nothing.
+// `items` may be a promise (facts that must be read first). `top` is the upper edge of the button that opened the list: when
+// the list does not fit below it, it goes above it, so it never covers the button (a double click then cannot choose an entry).
+function openMenu(from, items, x, y, top) {
+  if (items.then) return guard(async () => { const list = await items; if (from.isConnected) openMenu(from, list, x, y, top); })();
+  closeCtx(false);
+  if (!items.length) return;
+  ctxFrom = from;
+  from.setAttribute?.('aria-expanded', 'true');
+  const m = $('ctx');
+  items.forEach((it, i) => {
+    if (it.danger && i > 0 && !items[i - 1].danger) { const hr = document.createElement('hr'); hr.setAttribute('role', 'separator'); m.append(hr); }
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.tabIndex = -1; b.textContent = it.text;
+    if (it.danger) b.classList.add('ctx-danger');
+    if (it.off) {
+      b.setAttribute('aria-disabled', 'true');
+      const w = document.createElement('span'); w.className = 'why'; w.textContent = it.off; b.append(w);
+      b.onclick = (e) => e.preventDefault();
+    } else b.onclick = guard((e) => { if (e.detail > 1) return; closeCtx(true); return it.run(); }); // the 2nd click of a double click chooses nothing
+    m.append(b);
+  });
+  m.hidden = false;
+  const h = m.offsetHeight, fits = y + h <= innerHeight - 4;
+  m.style.left = `${Math.max(0, Math.min(x, innerWidth - m.offsetWidth - 4))}px`;
+  m.style.top = `${Math.max(0, Math.min(!fits && top !== undefined && top - h >= 0 ? top - h : y, innerHeight - h - 4))}px`;
+  m.querySelector('button').focus();
+}
+// "Actions" button of a thing, and the right-click on the thing: the same list.
+function actionsFor(li, name, items) {
+  const b = document.createElement('button');
+  b.textContent = state.T['act.button']; b.setAttribute('aria-label', fillT('act.for', { name }));
+  b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+  b.onclick = () => {
+    if (pressed(b)) return;
+    const r = b.getBoundingClientRect(); openMenu(b, items(), r.left, r.bottom, r.top);
+  };
+  li.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(b, items(), e.clientX, e.clientY); });
+  return b;
+}
+// Right-click, Shift+F10 and the menu key on a row of a list open the same list as its "Actions" button. `itemsFor(button)`
+// gives the entries (or a promise of them).
+function wireMenu(box, sel, itemsFor) {
+  const show = (b, x, y) => { if (state.repo) openMenu(b, itemsFor(b), x, y); };
+  box.addEventListener('contextmenu', (e) => {
+    const b = e.target.closest(sel);
+    if (!b) return;
+    e.preventDefault();
+    const r = b.getBoundingClientRect();
+    // from the keyboard the event has no position (0, 0): the menu opens at the row
+    show(b, e.clientX || r.left + 16, e.clientY || r.bottom);
+  });
+  box.addEventListener('keydown', (e) => {
+    const b = e.target.closest(sel);
+    if (b && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+      e.preventDefault();
+      const r = b.getBoundingClientRect();
+      show(b, r.left + 16, r.bottom);
+    }
+  });
+}
+function wireCtx() {
+  const m = $('ctx');
+  // FR-11: the lists of files (in Changes, in a version, with a merge conflict), versions and autosaves
+  wireMenu($('status'), 'button[data-path]', (b) => fileItems(b.dataset.path, null, null, state.repo));
+  wireMenu($('files'), 'button[data-path]', (b) => fileItems(b.dataset.path, b.dataset.rev, b.dataset.from, state.repo));
+  wireMenu($('merge-conflicts'), 'button[data-path]', (b) => conflictItems(b.dataset.path, state.repo));
+  wireMenu($('timeline'), 'button[data-id]', (b) => versionMenu(b.dataset.id, state.repo)); // also without selecting the version
+  wireMenu($('autosaves'), 'button[data-id]', (b) => { const i = state.as.items.find((x) => x.id === b.dataset.id); return i ? autosaveItems(i) : []; });
+  m.addEventListener('keydown', (e) => {
+    const all = [...m.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') all[(i + 1) % all.length].focus();
+    else if (e.key === 'ArrowUp') all[(i - 1 + all.length) % all.length].focus();
+    else if (e.key === 'Home') all[0].focus();
+    else if (e.key === 'End') all.at(-1).focus();
+    else if (e.key === 'Escape' || e.key === 'Tab') closeCtx(true);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  document.addEventListener('pointerdown', (e) => { if (e.button === 0 && ctxFrom?.contains?.(e.target)) ctxFrom.dataset.was = String(Date.now()); if (!m.contains(e.target)) closeCtx(false); }, true);
+  addEventListener('blur', () => closeCtx(false));
+  addEventListener('resize', () => closeCtx(false));
+  $('ign-reload').onclick = guard(() => loadIgnore('explicit'));
+  $('ign-save').onclick = guard(() => {
+    if (state.ignRepo !== state.repo) return; // the text in the box belongs to no open folder
+    return act('ignore_set', async (t) => {
+      $('ign-error').hidden = true;
+      const text = $('ign-text').value, stamp = state.ignStamp;
+      try { await t.call('ignore_set', { text, stamp }); } catch (err) { $('ign-error').textContent = String(err); $('ign-error').hidden = false; return; }
+      $('ign-status').textContent = state.T['ign.saved'];
+      if (t.here()) await loadIgnore('saved', text);
+    }, state.ignRepo);
+  });
+}
+// Reads the rules and the list of ignored files. What happens to the text box depends on why:
+// 'visit' (Settings opened) and 'auto' (after a menu rule): the box is replaced only if the person has not changed it, which
+// is looked at again when the answer is here; 'explicit' (Load the rules again): replaced, except what was typed after the click;
+// 'saved' (after the person's own Save of `sent`): the new stamp is taken only if the file holds exactly what was sent.
+// A box that is kept keeps its old stamp as well, so that the next Save refuses if the file changed meanwhile.
+// A box that belongs to another folder is always emptied first.
+async function loadIgnore(mode = 'visit', sent = '') {
+  const none = !state.repo, fresh = state.ignRepo !== state.repo;
+  const txt = $('ign-text'), ul = $('ign-list');
+  $('ign-norepo').hidden = !none;
+  for (const id of ['ign-text', 'ign-save', 'ign-reload']) $(id).disabled = none;
+  $('ign-error').hidden = true;
+  if (mode === 'visit' || mode === 'explicit') $('ign-status').textContent = '';
+  if (none || fresh) {
+    state.ignRepo = null; state.ignLoaded = ''; state.ignStamp = '';
+    txt.value = ''; ul.replaceChildren(); $('ign-link').hidden = true; $('ign-none').hidden = true;
+    if (none) return;
+    $('ign-save').disabled = txt.disabled = true; // until the text of this folder is here
+  }
+  const before = mode === 'saved' ? sent : txt.value;
+  const op = begin('ignore'), r = await op.call('ignore_get');
+  if (!op.live()) return;
+  const now = txt.value, lf = (x) => x.replace(/\r\n/g, '\n');
+  if (fresh || (mode === 'explicit' ? now === before : mode === 'saved' ? false : now === state.ignLoaded)) {
+    txt.value = r.text; // a text box holds LF only; the engine gives each line its own end back
+    state.ignLoaded = txt.value; state.ignStamp = r.stamp; state.ignRepo = op.repo;
+  } else if (mode === 'saved' && lf(r.text) === lf(sent)) {
+    state.ignLoaded = lf(r.text); state.ignStamp = r.stamp;
+    if (now === sent) txt.value = r.text; // typed since: the text stays
+  }
+  $('ign-link').hidden = !r.link;
+  for (const id of ['ign-text', 'ign-save']) $(id).disabled = r.link;
+  if (r.ignored_error) { $('ign-error').textContent = r.ignored_error; $('ign-error').hidden = false; }
+  ul.replaceChildren();
+  for (const p of r.ignored) { const li = document.createElement('li'); li.className = 'meta'; li.textContent = p; ul.append(li); }
+  if (r.ignored_more) { const li = document.createElement('li'); li.className = 'meta'; li.textContent = fillT('ign.more', { n: r.ignored_more }); ul.append(li); }
+  $('ign-none').hidden = r.ignored.length > 0 || !!r.ignored_error;
+}
+
+// ---- Project care (SPEC-011 FR-6): locks on this computer and in the shared folder ---------------------------------------
+async function loadLocks() {
+  const op = begin('locks'), opened = seq.open, ul = $('locks-list');
+  const current = () => op.live() && seq.open === opened;
+  $('care-locks').hidden = !op.repo;
+  if (!op.repo) return;
+  let list;
+  try { list = await op.call('locks', { lang: lang() }); }
+  catch (e) { list = { hint: String(e), locks: [], missing: true }; }
+  if (!current()) return;
+  const back = menuBack(ul);
+  ul.replaceChildren();
+  $('locks-hint').textContent = [list.hint, !list.missing && !list.locks.length && state.T['locks.empty']].filter(Boolean).join(' ');
+  $('locks-retry').hidden = !list.missing;
+  for (const lock of list.locks) {
+    const li = document.createElement('li'), info = document.createElement('div');
+    li.className = 'row'; info.append(lock.path);
+    const { name, device } = lock.owner;
+    const line = (text) => { const s = document.createElement('span'); s.className = 'meta'; s.textContent = text; info.append(s); };
+    line(fillT('locks.details', { name, device, time: new Date(lock.time * 1000).toLocaleString(lang()) }));
+    if (lock.note) line(fillT('locks.note', { note: lock.note }));
+    if (!lock.mine) line(fillT('locks.ask', { name }));
+    li.append(info, actionsFor(li, lock.path, () => lockItems(lock, op.repo, current)));
+    ul.append(li);
+  }
+  back();
+}
+function lockItems({ path, mine, owner, stamp }, repo, current) {
+  if (!current()) return [];
+  const release = (force) => current() && act(`unlock:${path}`, async (t) => {
+    try {
+      await t.call('unlock', { path, force, stamp, lang: lang() });
+      t.say(state.T['unlock.done']);
+    } catch (e) {
+      t.say(String(e)); // a disconnected drive is explained in the list, too
+    } finally {
+      if (current()) await loadLocks();
+    }
+  }, repo);
+  const off = recoveryReason(repo);
+  const unlock = { text: state.T['unlock.button'], off, run: () => release(false) };
+  if (mine) return [unlock];
+  const { name, device } = owner;
+  return [
+    { ...unlock, off: fillT('locks.ask', { name }) },
+    { text: state.T['locks.force'], danger: true, off, run: () => current() && askThen(fillT('locks.confirm', { name, device, path }), () => release(true)) },
+  ];
+}
+
+// ---- Project care (SPEC-011 FR-8, FR-9): check, free disk space, exports ------------------------------------------------
+// Every long step goes through careStep: one `act` key for all of them, so a second press joins the first and two never run
+// on one project; the engine gives no progress, so the window shows what runs and for how long. Autosave is paused by the
+// Rust side while a step that writes runs.
+const CARE_BUTTONS = ['care-quick', 'care-full', 'care-gc-go', 'care-git-to', 'care-git-browse', 'care-git-go'];
+const careBytes = (n) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return `${i ? n.toFixed(1) : n} ${u[i]}`; };
+function careStep(what, fn, owner, status = 'care-working') {
+  return act('care', async (t) => {
+    const st = $(status), t0 = Date.now();
+    const paint = () => { st.textContent = fillT('care.working', { what, s: Math.floor((Date.now() - t0) / 1000) }); };
+    paint();
+    const iv = setInterval(paint, 1000);
+    try { await fn(t); } finally { clearInterval(iv); st.textContent = ''; }
+  }, owner);
+}
+async function loadCare() {
+  const none = !state.repo, fresh = state.careRepo !== state.repo;
+  state.careRepo = state.repo;
+  if (fresh) for (const id of ['care-check-result', 'care-gc-result', 'care-git-result', 'care-gc-lost']) $(id).textContent = '';
+  if (fresh) { $('care-check-list').replaceChildren(); $('care-check-help').hidden = true; $('care-gc-lost').hidden = true; $('care-git-to').value = ''; }
+  $('care-norepo').hidden = !none;
+  for (const id of CARE_BUTTONS) $(id).disabled = none;
+  $('care-gc-off').hidden = true;
+  if (fresh) $('care-gc').hidden = !none;
+  if (none) return;
+  const op = begin('care'), c = await op.call('care_state');
+  if (!op.live()) return;
+  // No free space section for clinical projects; other blocks show a reason.
+  $('care-gc').hidden = c.clinical;
+  $('care-gc-off').textContent = c.gc_block || ''; $('care-gc-off').hidden = !c.gc_block;
+  $('care-gc-go').disabled = !!c.gc_block;
+  if (c.gc_block) $('care-gc-go').setAttribute('aria-describedby', 'care-gc-off'); else $('care-gc-go').removeAttribute('aria-describedby');
+}
+async function careCheck(full) {
+  const repo = state.repo;
+  await careStep(state.T[full ? 'care.check.full' : 'care.check.quick'], async (t) => {
+    const r = await t.call('care_fsck', { full });
+    const bad = r.problems.length, msg = bad ? fillT('care.check.bad', { n: bad, m: r.checked }) : fillT('care.check.ok', { n: r.checked });
+    if (!t.here()) return t.say(msg);
+    $('care-check-result').textContent = msg;
+    const ul = $('care-check-list'); ul.replaceChildren();
+    for (const p of r.problems.slice(0, 200)) { const li = document.createElement('li'); li.className = 'meta'; li.textContent = p; ul.append(li); }
+    if (bad > 200) { const li = document.createElement('li'); li.className = 'meta'; li.textContent = fillT('care.check.more', { n: bad - 200 }); ul.append(li); }
+    $('care-check-help').hidden = !bad;
+  }, repo);
+}
+// Free disk space: trial run, then the question, then the real run; the two results are compared. The real run is given
+// the numbers of the trial; if something grew meanwhile it changes nothing and the new trial is asked about again.
+const gcNums = (x) => ({ size: careBytes(x.size), packed: x.packed, dup: x.already_packed_loose_removed, dead: x.unreachable_removed, young: x.unreachable_kept_young, ar: x.retention.removed.length });
+function showGcTrial(x, changed) {
+  $('care-gc-result').textContent = (changed ? `${state.T['care.gc.changed']} ` : '') + fillT('care.gc.trial', gcNums(x));
+  $('care-gc-lost').textContent = state.T['care.gc.lost']; $('care-gc-lost').hidden = false;
+}
+async function careGc() {
+  const repo = state.repo;
+  let trial = null;
+  await careStep(state.T['care.gc.trial_what'], async (t) => {
+    const r = await t.call('care_gc_trial');
+    if (!t.here()) return;
+    trial = r; showGcTrial(r, false);
+  }, repo);
+  let changed = false;
+  while (trial) {
+    const n = gcNums(trial); let next = null;
+    const why = changed ? `${state.T['care.gc.changed']}\n\n` : '';
+    await askThen(`${why}${fillT('care.gc.trial', n)}\n\n${state.T['care.gc.lost']}\n\n${fillT('care.gc.question', n)}`, () => careStep(state.T['care.gc.run_what'], async (t) => {
+      const r = await t.call('care_gc_run', { agreed: { packed: n.packed, dup: n.dup, dead: n.dead, ar: n.ar } });
+      if (r.changed) { if (t.here()) { next = r.trial; showGcTrial(r.trial, true); } return; }
+      const d = { packed: r.packed, dup: r.already_packed_loose_removed, dead: r.unreachable_removed, young: r.unreachable_kept_young, ar: r.retention.removed.length, before: careBytes(r.before), after: careBytes(r.after) };
+      const same = d.packed === n.packed && d.dup === n.dup && d.dead === n.dead && d.ar === n.ar && d.young === n.young;
+      const details = [...new Set([r.retention.note, ...r.retention.warnings].filter(Boolean))];
+      const msg = [fillT('care.gc.done', d), same ? state.T['care.gc.same'] : fillT('care.gc.differs', n), state.T['care.gc.size_note'],
+        ...details.map((detail) => fillT('care.gc.details', { detail }))].join(' ');
+      if (!t.here()) return t.say(msg);
+      $('care-gc-result').textContent = msg; $('care-gc-lost').hidden = true;
+      await loadCare();
+    }, repo));
+    trial = next; changed = true;
+  }
+}
+// An export goes into a new or empty folder that the person chooses; the engine's side refuses anything else.
+function careGit() {
+  const to = $('care-git-to').value.trim();
+  if (!to) { $('care-git-result').textContent = state.T['care.dest_none']; return $('care-git-to').focus(); }
+  $('care-git-result').textContent = '';
+  return careStep(state.T['care.git.what'], async (t) => {
+    const r = await t.call('care_export_git', { to });
+    const msg = fillT('care.git.done', { to: r.to, commits: r.commits, branches: r.branches.length, tags: r.tags.length, lfs: r.lfs_files });
+    if (t.here()) $('care-git-result').textContent = msg;
+    t.say(msg);
+  }, state.repo);
+}
+// The entry of the Actions list of a version: one version as a RO-Crate folder.
+const careCrateItem = (id, repo) => ({ text: state.T['care.crate.entry'], run: async () => {
+  const to = await window.__TAURI__.dialog.open({ directory: true, title: state.T['care.crate.pick'] });
+  if (!to) return;
+  return careStep(state.T['care.crate.what'], async (t) => {
+    const r = await t.call('care_export_crate', { rev: id, to });
+    t.say(fillT('care.crate.done', { to: r.to, files: r.files }));
+  }, repo, 'crate-working');
+} });
+function wireCare() {
+  $('locks-retry').onclick = guard(loadLocks);
+  $('care-quick').onclick = guard(() => careCheck(false));
+  $('care-full').onclick = guard(() => careCheck(true));
+  $('care-gc-go').onclick = guard(careGc);
+  $('care-git-go').onclick = guard(careGit);
+  $('care-git-browse').onclick = guard(async () => { const p = await window.__TAURI__.dialog.open({ directory: true }); if (p) $('care-git-to').value = p; });
+}
+
 async function loadSettings() {
   const c = await appCall('config_get', { repo: null });
   $('aname').value = c['user.name'] || '';
@@ -1314,7 +1906,112 @@ async function loadSettings() {
   const mode = (await appCall('update_mode', {})).mode;
   document.querySelectorAll('input[name=updmode]').forEach((r) => { r.checked = r.value === mode; });
   // one card that fails does not stop the others
-  for (const card of [loadShell, loadRetention, loadAutosaveCard]) await guard(card)();
+  for (const card of [loadShell, loadIgnore, loadRetention, loadAutosaveCard, loadCare, loadLocks]) await guard(card)();
+}
+
+// ---- Shared folders (SPEC-011 FR-4, FR-5): the engine's remotes, Send (push), Get (pull), Copy (clone) -----------------
+// `state.remotes` is the list of the open project ({ name, path, here }). Send and Get are on when it is not empty. Send,
+// Get and Copy run in Rust off the window thread; the window stays usable and the notice line says that it works. Send and
+// Get share one key, so a second press does nothing and the two never run at once on one project.
+const setSyncButtons = () => {
+  const on = !!state.repo && (state.remotes || []).length > 0;
+  for (const id of ['push', 'pull']) { $(id).disabled = !on; $(id).setAttribute('aria-disabled', on ? 'false' : 'true'); $(`${id}-tip`).textContent = state.T[on ? 'sync.tip' : 'sync.none'] || ''; }
+};
+async function loadSync() {
+  const op = begin('remotes');
+  let list = [];
+  try { list = await op.call('remote_list'); } catch (e) { if (op.live()) paintSync([]); throw e; }
+  if (op.live()) paintSync(list);
+}
+function paintSync(list) {
+  state.remotes = list; setSyncButtons();
+  const ul = $('sync-list'), back = menuBack(ul); ul.replaceChildren();
+  $('sync-empty').hidden = list.length > 0;
+  for (const r of list) {
+    const li = document.createElement('li'); li.className = 'row';
+    const name = document.createElement('span'); name.textContent = r.path; li.append(name);
+    if (!r.here) { const m = document.createElement('span'); m.className = 'meta'; m.textContent = state.T['sync.gone']; li.append(m); }
+    li.append(actionsFor(li, r.path, () => [
+      { text: state.T['sync.send_to'], run: () => syncDo('push', r) },
+      { text: state.T['sync.get_from'], run: () => syncDo('pull', r) },
+      { text: state.T['sync.remove'], danger: true, run: () => askThen(fill('sync.remove.q', { folder: r.path }), () => act('remote_remove', async (t) => {
+        await t.call('remote_remove', { name: r.name });
+        t.say(state.T['sync.removed']);
+        if (t.here()) await loadSync();
+      })) },
+    ]));
+    ul.append(li);
+  }
+  back();
+}
+// One shared folder: the action goes there. Several: the person chooses in a small dialog.
+function syncChoose(kind) {
+  const list = state.remotes || [];
+  if (!list.length) return fail(state.T['sync.none']);
+  if (list.length === 1) return syncDo(kind, list[0]);
+  $('sync-dlg-what').textContent = state.T[kind === 'push' ? 'sync.choose.send' : 'sync.choose.get'];
+  const box = $('sync-dlg-list'); box.replaceChildren();
+  for (const r of list) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = r.path;
+    b.onclick = guard(() => { $('sync-dlg').close(); return syncDo(kind, r); });
+    box.append(b);
+  }
+  $('sync-dlg').showModal(); box.querySelector('button').focus();
+}
+// The warnings of the engine (a name that differs between devices, a version still being copied, links not made): plain text, 10 lines, then the rest counted.
+const showNotes = (w = []) => {
+  const ul = $('sync-notes'); ul.replaceChildren();
+  for (const x of w.slice(0, 10)) { const li = document.createElement('li'); li.textContent = x; ul.append(li); }
+  if (w.length > 10) { const li = document.createElement('li'); li.textContent = fill('sync.more', { n: w.length - 10 }); ul.append(li); }
+};
+const syncDo = (kind, r) => act('sync', async (t) => {
+  if (![...running.keys()].some((k) => k.startsWith('copy|'))) showNotes(); // not the notes of a Copy that still runs
+  t.say(fill(kind === 'push' ? 'sync.sending' : 'sync.getting', { folder: r.path }));
+  const res = await t.call(kind, { remote: r.name });
+  if (t.here()) showNotes(res.warnings);
+  if (kind === 'push') {
+    const n = res.versions_sent;
+    t.say(fill(n === 0 ? 'sync.sent.none' : n === 1 ? 'sync.sent.one' : 'sync.sent.many', { n, folder: r.path }) + (res.newer ? ` ${state.T['sync.newer']}` : ''));
+    return;
+  }
+  t.say(fill(res.conflicts ? 'sync.conflict' : res.tips_brought ? 'sync.got' : 'sync.got.none', { folder: r.path }));
+  if (!t.here() || !(res.conflicts || res.tips_brought)) return;
+  // versions, branch, status bar and the open file are new
+  clearFileView(); graphSig = '';
+  await refresh();
+  if (res.conflicts) { await showMerge(null); t.say(fill('sync.conflict', { folder: r.path })); } // the merge screen clears the notice line
+});
+function wireSync(tauri) {
+  $('push').onclick = guard(() => syncChoose('push'));
+  $('pull').onclick = guard(() => syncChoose('pull'));
+  $('sync-dlg').addEventListener('close', () => { $('sync-dlg-list').replaceChildren(); });
+  $('sync-add').onclick = guard(async () => {
+    const p = await tauri.dialog.open({ directory: true });
+    if (!p) return;
+    await act('remote_add', async (t) => {
+      const r = await t.call('remote_add', { path: p });
+      t.say(fill('sync.added', { folder: p }));
+      if (!t.here()) return;
+      $('sync-warn').textContent = r.warning ? fill('sync.warn', { detail: r.warning }) : ''; $('sync-warn').hidden = !r.warning;
+      await loadSync();
+    });
+  });
+  for (const [b, f] of [['copy-from-browse', 'copy-from'], ['copy-to-browse', 'copy-to']]) $(b).onclick = guard(async () => { const p = await tauri.dialog.open({ directory: true }); if (p) $(f).value = p; });
+  $('copy-go').onclick = guard(async () => {
+    const folder = $('copy-from').value.trim(), dest = $('copy-to').value.trim(), st = $('copy-status'), er = $('copy-error');
+    er.hidden = true; st.textContent = '';
+    if (!folder || !dest) { er.textContent = state.T['sync.copy.need']; er.hidden = false; return; }
+    if (running.has(`copy|${dest}`)) return;
+    running.set(`copy|${dest}`, new Set()); setBusy($('copy-go'), true);
+    st.textContent = state.T['sync.copy.working'];
+    if (![...running.keys()].some((k) => k.endsWith('|sync'))) showNotes(); // not the notes of a Send or Get that still runs
+    try {
+      const r = await appCall('clone', { folder, dest });
+      st.textContent = state.T['sync.copy.done']; showNotes(r.warnings);
+      $('path').value = r.root;
+      await open(r.root);
+    } catch (e) { st.textContent = ''; er.textContent = String(e); er.hidden = false; } finally { running.delete(`copy|${dest}`); setBusy($('copy-go'), false); }
+  });
 }
 
 // File Explorer menu (SPEC-004 FR-9): the same per-user entries the installer writes.
@@ -1345,21 +2042,40 @@ const updateError = (e) => { $('upd-dl').hidden = !noFile(e); return noFile(e) ?
 // Release notes as plain text with their line breaks: markdown signs of headings, lists and emphasis are left out.
 const plainNotes = (t) => String(t || '').replace(/\r\n?/g, '\n').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '\u2022 ').replace(/(\*{1,3})(?=\S)([^*\n]*?\S)\1/g, '$2').replace(/`([^`\n]+)`/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
 const availableText = (u) => state.T['update.available'].replace('{v}', u.version);
-async function checkForUpdate(quiet) {
+const managedText = (u) => state.T['update.managed'].replace('{v}', u.version).replace('{cmd}', u.managed);
+function showManagedUpdate(u, settings) {
+  const cmd = u.managed ?? settings.managed;
+  if (cmd == null) return false;
+  found = null;
+  const key = cmd ? 'update.package' : 'update.package_only';
+  const text = state.T[key].replace('{v}', u.version).replace('{cmd}', cmd).replace('{url}', settings.download_page);
+  $('upd-status').textContent = $('upd-banner-text').textContent = text;
+  $('upd-dl').hidden = !settings.download_page;
+  $('upd-banner').hidden = false;
+  $('uinstall').hidden = $('upd-banner-install').hidden = $('upd-banner-try').hidden = true;
+  return true;
+}
+async function checkForUpdate(quiet, settings) {
   if (!quiet) $('upd-status').textContent = state.T['update.checking'];
   let u;
   try { u = await invoke('update_check'); } catch (e) {
     if (!quiet) $('upd-status').textContent = updateError(e);
     return;
   }
+  if (u) settings ??= await appCall('update_mode', {});
+  if (u && settings.download_page && showManagedUpdate(u, settings)) {
+    $('upd-notes').textContent = plainNotes(u.notes);
+    return;
+  }
   found = u;
   if (!quiet) {
-    $('upd-status').textContent = u ? availableText(u) : state.T['update.current'];
+    $('upd-status').textContent = u ? (u.managed ? managedText(u) : availableText(u)) : state.T['update.current'];
     $('upd-notes').textContent = plainNotes(u?.notes);
     $('upd-dl').hidden = true;
-    $('uinstall').hidden = !u;
+    $('uinstall').hidden = !u || !!u.managed;
   } else if (u) {
-    $('upd-banner-text').textContent = availableText(u);
+    $('upd-banner-text').textContent = u.managed ? managedText(u) : availableText(u);
+    $('upd-banner-install').hidden = !!u.managed;
     $('upd-banner').hidden = false;
   }
 }
@@ -1398,15 +2114,15 @@ async function startUpdates() {
     $('upd-banner').hidden = false;
   };
   if (report?.kind === 'done') $('notice').textContent = state.T['update.done'].replace('{v}', report.version);
-  if (report?.kind === 'failed') { $('notice').textContent = failedText(report.version); showTry(report.version); }
-  const mode = (await appCall('update_mode', {})).mode;
-  if (mode === 'off') return;
-  if (mode === 'notify') { await checkForUpdate(true); return; }
+  const settings = await appCall('update_mode', {});
+  if (report?.kind === 'failed' && !settings.download_page) { $('notice').textContent = failedText(report.version); showTry(report.version); }
+  if (settings.mode === 'off') return;
+  if (settings.mode === 'notify' || settings.download_page) { await checkForUpdate(true, settings); return; }
   const u = await invoke('update_prepare').catch(() => null);
   if (!u) return;
   if (u.mode === 'failed') { showTry(u.version); return; }
   found = { version: u.version };
-  const text = u.managed ? state.T['update.managed'].replace('{v}', u.version).replace('{cmd}', u.managed)
+  const text = u.managed ? managedText(u)
     : state.T[u.mode === 'install' ? 'update.on_close' : 'update.ready'].replace('{v}', u.version);
   $('upd-status').textContent = text;
   $('upd-banner-text').textContent = text;
@@ -1437,16 +2153,22 @@ const TOUR_STEPS = [
   { key: 'save', view: 'changes', sel: '#save', repo: true },
   { key: 'stash', view: 'changes', sel: '#stash-row', repo: true },
   { key: 'search', view: 'versions', sel: '#search-form', repo: true },
-  { key: 'actions', view: 'versions', sel: '#version-actions', fallback: '#timeline-empty', repo: true, prep: tourPickVersion },
+  { key: 'actions', view: 'versions', sel: '#v-actions', fallback: '#timeline-empty', repo: true, prep: tourPickVersion },
   { key: 'graph', view: 'versions', sel: '#graph-slot svg', fallback: '#timeline-empty', repo: true },
   { key: 'autosaves', view: 'versions', sel: '#autosaves-intro', repo: true },
-  { key: 'blame', view: 'versions', sel: '#blame', fallback: '#timeline-empty', repo: true,
+  { key: 'blame', view: 'versions', sel: '#f-actions', fallback: '#timeline-empty', repo: true,
     prep: async () => {
       await tourPickVersion();
       if (!state.rev || !$('file-actions').hidden) return;
       const f = (await begin('tour').call('show', { rev: state.rev })).files[0];
       if (f) await pickFile(f.path, state.rev);
     } },
+  { key: 'names', view: 'versions', sel: '#h-time', repo: true },
+  { key: 'restore', view: 'versions', sel: '#tl-pane', repo: true },
+  { key: 'sharing', view: 'sync', sel: '#sync-add', repo: true },
+  { key: 'rules', view: 'settings', sel: '#ign-text', repo: true },
+  { key: 'locks', view: 'settings', sel: '#locks-h', repo: true },
+  { key: 'care', view: 'settings', sel: '#care-check', repo: true },
   { key: 'merge', view: 'branches', sel: '#branches', repo: true },
 ];
 // Every write of gui.tour goes through one chain, so the file gets them in the order they were made: a step shown last never
@@ -1497,6 +2219,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const p = await t.dialog.open({ directory: true });
     if (p) $('path').value = p;
   });
+  wireSync(t); // shared folders
   $('open').onclick = guard(() => open($('path').value.trim()));
   $('create').onclick = guard(async () => {
     const p = $('path').value.trim();
@@ -1559,31 +2282,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       t.say(withNotes(state.T['commit.saved'], t.here() ? { ...r, warnings: extraWarnings(r.warnings) } : r));
     });
   });
-  $('copy').onclick = guard(() => restore('copy'));
-  $('replace').onclick = guard(() => restore('replace'));
-  for (const [id, cmd, done] of [['lock', 'lock', 'lock.done'], ['unlock', 'unlock', 'unlock.done']]) {
-    $(id).onclick = guard(() => {
-      const path = state.file;
-      return act(`${cmd}:${path}`, async (t) => { await t.call(cmd, { path }); t.say(state.T[done]); });
-    });
-  }
-  document.querySelectorAll('[data-verdict]').forEach((b) => {
-    b.onclick = guard(() => {
-      const rev = state.rev, verdict = b.dataset.verdict, message = $('rmsg').value;
-      return act(`review:${rev}:${verdict}`, async (t) => {
-        await t.call('review', { rev, verdict, message });
-        t.say(state.T['review.saved']);
-        if (!t.here()) return;
-        $('rmsg').value = '';
-        await showReviews();
-      });
-    });
-  });
   // Versions search and undo commands (SPEC-004 FR-1 to FR-6), merge (FR-8), retention (FR-10).
   $('s-more').onclick = () => { const open = $('s-more-box').hidden; $('s-more-box').hidden = !open; $('s-more').setAttribute('aria-expanded', String(open)); };
   $('search-form').onsubmit = (e) => { e.preventDefault(); guard(runSearch)(); };
-  $('blame').onclick = guard(showBlame);
-  $('v-amend').onclick = guard(() => { $('v-amend-box').hidden = false; $('v-amend-msg').focus(); });
   $('v-amend-save').onclick = guard(amendLatest);
   $('st-push').onclick = guard(() => {
     const message = $('st-note').value.trim();
@@ -1622,6 +2323,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     await t.call('merge_abort');
     await leaveMerge(t, state.T['merge.cancelled']);
   })));
+  wireCtx();
+  wireNm();
+  wireCare();
   $('ret-days').onchange = () => { $('ret-custom-box').hidden = $('ret-days').value !== 'custom'; checkCustom(); };
   $('ret-custom').oninput = checkCustom;
   $('ret-save').onclick = guard(() => {
@@ -1653,9 +2357,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   $('as-on').onchange = guard(switchAutosave);
   $('as-settings').onclick = guard(() => showView('settings'));
   $('as-more').onclick = guard(() => loadAutosaves(true));
-  $('as-look').onclick = guard(lookAutosave);
-  for (const m of ['bring', 'copy', 'version', 'delete']) $(`as-${m}`).onclick = () => openAutosavePanel(m);
-  $('as-cancel').onclick = () => { const m = state.as.mode; state.as.mode = null; $('as-panel').hidden = true; $(`as-${m}`)?.focus(); };
+  $('as-menu').onclick = () => { if (pressed($('as-menu'))) return; const r = $('as-menu').getBoundingClientRect(); openMenu($('as-menu'), autosaveItems(state.as.sel), r.left, r.bottom, r.top); };
+  $('as-cancel').onclick = () => { state.as.mode = null; $('as-panel').hidden = true; $('as-menu').focus(); };
   $('as-close').onclick = () => { closeAutosaveDetail(); paintAutosaves(); };
   $('as-go').onclick = guard(runAutosavePanel);
   $('as-to').oninput = () => { $('as-go').disabled = !$('as-to').value.trim(); };

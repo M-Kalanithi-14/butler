@@ -86,9 +86,75 @@ pub fn update_mode(auto_check: Option<&str>) -> UpdateMode {
         })
 }
 
-/// Scoop and winget keep their own record of what is installed, so a program they placed is updated by them:
-/// (name, command to run), found by the folder `exe` is in. `product` is "butler" or "alfred".
+// Only query the package database for binaries at the system package locations.
+#[cfg(any(target_os = "linux", test))]
+fn linux_package(
+    exe: &Path,
+    product: &str,
+    owns: impl Fn(&str) -> bool,
+    os_release: &str,
+) -> Option<(&'static str, String)> {
+    let package = match product {
+        "butler" if exe == Path::new("/usr/bin/butler") => "butler",
+        "alfred"
+            if exe == Path::new("/usr/bin/butler-desktop")
+                || exe == Path::new("/usr/bin/alfred-butler") =>
+        {
+            "alfred-butler"
+        }
+        _ => return None,
+    };
+    if owns("dpkg") {
+        Some((
+            "apt",
+            format!("sudo apt update && sudo apt install --only-upgrade {package}"),
+        ))
+    } else if owns("rpm") {
+        // Prefer the distribution itself over its family, regardless of file order.
+        for key in ["ID=", "ID_LIKE="] {
+            let Some(value) = os_release.lines().find_map(|line| line.strip_prefix(key)) else {
+                continue;
+            };
+            for id in value.trim().trim_matches(['\'', '"']).split_whitespace() {
+                if id.starts_with("opensuse") || id == "suse" {
+                    return Some((
+                        "zypper",
+                        format!("sudo zypper refresh && sudo zypper update {package}"),
+                    ));
+                }
+                if matches!(id, "fedora" | "rhel" | "centos") {
+                    return Some(("dnf", format!("sudo dnf upgrade {package}")));
+                }
+            }
+        }
+        // Still managed: an unknown distribution must not enable self-update.
+        Some(("rpm", String::new()))
+    } else {
+        None
+    }
+}
+
+/// Package manager and upgrade command for `butler` or `alfred`.
 pub fn update_managed_by(exe: &Path, product: &str) -> Option<(&'static str, String)> {
+    #[cfg(target_os = "linux")]
+    if exe.parent() == Some(Path::new("/usr/bin")) {
+        let release = fs::read_to_string("/etc/os-release").unwrap_or_default();
+        if let Some(owner) = linux_package(
+            exe,
+            product,
+            |manager| {
+                // Use the system database even when the caller has set DPKG_ADMINDIR.
+                let (tool, flag) = match manager {
+                    "dpkg" => ("dpkg-query", "-S"),
+                    _ => ("rpm", "-qf"),
+                };
+                ask_tool(tool, &[flag], exe) == Asked::Named
+            },
+            &release,
+        ) {
+            return Some(owner);
+        }
+    }
     let p = exe.to_string_lossy().replace('\\', "/").to_lowercase();
     let cap = if product == "alfred" {
         "Alfred"
@@ -110,6 +176,140 @@ pub fn update_managed_by(exe: &Path, product: &str) -> Option<(&'static str, Str
     } else {
         None
     }
+}
+
+/// Who owns a copy of the program, when a package manager does (Linux, `.deb` or `.rpm`). Such a copy is never
+/// replaced by the program itself, also not with `--force`: it is only told the way to update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageOwner {
+    Dpkg,
+    Rpm,
+    /// dpkg and rpm could not say (not installed, hung, failed): the place is treated as the system's, to be safe.
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Named,
+    NotNamed,
+    Failed,
+    Missing,
+}
+
+/// Runs `tool args -- file` by its full path with a clean environment (`LC_ALL=C`; a variable such as
+/// `DPKG_ADMINDIR` cannot point it elsewhere), no input, and ends it after `limit`.
+fn run_limited(tool: &Path, args: &[&str], file: &Path, limit: std::time::Duration) -> Asked {
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new(tool)
+        .args(args)
+        .arg("--")
+        .arg(file)
+        .env_clear()
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Asked::Failed;
+    };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => {
+                return match s.code() {
+                    Some(0) => Asked::Named,
+                    Some(1) => Asked::NotNamed,
+                    _ => Asked::Failed,
+                }
+            }
+            Ok(None) if start.elapsed() < limit => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Asked::Failed;
+            }
+        }
+    }
+}
+
+fn ask_tool(name: &str, args: &[&str], file: &Path) -> Asked {
+    // Never through PATH: only these two places.
+    let Some(tool) = ["/usr/bin", "/bin"]
+        .iter()
+        .map(|d| Path::new(d).join(name))
+        .find(|p| p.is_file())
+    else {
+        return Asked::Missing;
+    };
+    run_limited(&tool, args, file, std::time::Duration::from_secs(5))
+}
+
+/// The places of the system. A real path below them is always asked about, and counts as managed when the tools fail.
+const SYSTEM_PLACES: [&str; 7] = ["/usr", "/opt", "/bin", "/sbin", "/lib", "/lib32", "/lib64"];
+
+fn is_system_place(real: &Path) -> bool {
+    SYSTEM_PLACES.iter().any(|d| real.starts_with(d))
+}
+
+/// A path in the home folder or the temporary folder is not asked about, but never one in a system place, whatever
+/// `HOME` and `TMPDIR` say (`HOME=/` is usual in containers and services).
+fn exempt(real: &Path, home: Option<&Path>, temp: Option<&Path>) -> bool {
+    // Neither `/` nor a shared parent such as `/home` identifies one user's folder.
+    let home = home.filter(|d| {
+        d.components()
+            .filter(|c| matches!(c, std::path::Component::Normal(_)))
+            .count()
+            >= 2
+    });
+    !is_system_place(real)
+        && [home, temp].into_iter().flatten().any(|d| {
+            d.has_root()
+                && (real.starts_with(d) || fs::canonicalize(d).is_ok_and(|c| real.starts_with(c)))
+        })
+}
+
+fn decide(real: &Path, dpkg: Asked, rpm: Asked) -> Option<PackageOwner> {
+    if dpkg == Asked::Named {
+        Some(PackageOwner::Dpkg)
+    } else if rpm == Asked::Named {
+        Some(PackageOwner::Rpm)
+    } else if dpkg == Asked::Failed || rpm == Asked::Failed {
+        // The tool hung or failed: on the safe side, what looks like system places is not replaced.
+        is_system_place(real).then_some(PackageOwner::Unknown)
+    } else if dpkg == Asked::Missing && rpm == Asked::Missing {
+        real.starts_with("/usr/bin")
+            .then_some(PackageOwner::Unknown)
+    } else {
+        None
+    }
+}
+
+/// Linux: asks `dpkg -S` and `rpm -qf` who owns the real path of `exe`. Every path is asked about, except one in
+/// the home folder or the temporary folder. Slow (a process start): only `update` and the update notice call it.
+pub fn package_owner(exe: &Path) -> Option<PackageOwner> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let real = fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if exempt(&real, home.as_deref(), Some(&std::env::temp_dir())) {
+        return None;
+    }
+    // dpkg -S reads * ? [ \ as a pattern: such a path cannot be asked about.
+    let dpkg = if real.to_string_lossy().contains(['*', '?', '[', '\\']) {
+        Asked::Failed
+    } else {
+        ask_tool("dpkg", &["-S"], &real)
+    };
+    let rpm = if dpkg == Asked::Named {
+        Asked::NotNamed
+    } else {
+        ask_tool("rpm", &["-qf"], &real)
+    };
+    decide(&real, dpkg, rpm)
 }
 
 /// Where `update_dir` keeps the update of `product`; nothing is made.
@@ -455,6 +655,62 @@ fn set_in_file(path: &Path, key: &str, value: &str) -> Result<Vec<String>> {
     Ok(warns)
 }
 
+#[test]
+fn linux_package_requires_path_and_owner() {
+    let exe = Path::new("/usr/bin/butler");
+    for (path, product, pkg) in [
+        (exe, "butler", "butler"),
+        (
+            Path::new("/usr/bin/alfred-butler"),
+            "alfred",
+            "alfred-butler",
+        ),
+        (
+            Path::new("/usr/bin/butler-desktop"),
+            "alfred",
+            "alfred-butler",
+        ),
+    ] {
+        assert_eq!(
+            linux_package(path, product, |m| m == "dpkg", "ID=debian"),
+            Some((
+                "apt",
+                format!("sudo apt update && sudo apt install --only-upgrade {pkg}")
+            ))
+        );
+        let rpm = |os: &str| linux_package(path, product, |m| m == "rpm", os);
+        for os in [
+            "ID=fedora",
+            "ID=rhel",
+            "ID=centos",
+            "ID_LIKE=\"other rhel fedora\"",
+        ] {
+            assert_eq!(rpm(os), Some(("dnf", format!("sudo dnf upgrade {pkg}"))));
+        }
+        for os in [
+            "ID=opensuse-leap",
+            "ID_LIKE=fedora\nID=\"opensuse-tumbleweed\"",
+            "ID_LIKE='suse'",
+        ] {
+            assert_eq!(
+                rpm(os),
+                Some((
+                    "zypper",
+                    format!("sudo zypper refresh && sudo zypper update {pkg}")
+                ))
+            );
+        }
+        assert_eq!(rpm("ID=unknown"), Some(("rpm", String::new())));
+        assert_eq!(linux_package(path, product, |_| false, ""), None);
+    }
+    for other in ["/usr/local/bin/butler", "/usr/bin/other"] {
+        assert_eq!(
+            linux_package(Path::new(other), "butler", |_| panic!(), ""),
+            None
+        );
+    }
+}
+
 #[cfg(test)]
 mod tour_tests {
     use super::*;
@@ -469,5 +725,106 @@ mod tour_tests {
         for bad in ["", "step:", "step:Changes", "step:a b", "maybe", "step:x1"] {
             assert!(set_in_file(&f, "gui.tour", bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod package_tests {
+    use super::*;
+    use Asked::*;
+
+    #[test]
+    fn who_is_managed() {
+        let o = |p: &str, d, r| decide(Path::new(p), d, r);
+        assert_eq!(
+            o("/usr/bin/butler", Named, Missing),
+            Some(PackageOwner::Dpkg)
+        );
+        assert_eq!(
+            o("/usr/bin/butler", NotNamed, Named),
+            Some(PackageOwner::Rpm)
+        );
+        assert_eq!(o("/usr/local/bin/butler", NotNamed, Missing), None);
+        // neither tool: only /usr/bin
+        assert_eq!(
+            o("/usr/bin/butler", Missing, Missing),
+            Some(PackageOwner::Unknown)
+        );
+        assert_eq!(o("/usr/local/bin/butler", Missing, Missing), None);
+        // a tool that hung or failed: system places count as managed, others not
+        for p in ["/usr/local/bin/b", "/opt/x/b", "/bin/b", "/sbin/b"] {
+            assert_eq!(o(p, Failed, NotNamed), Some(PackageOwner::Unknown), "{p}");
+        }
+        assert_eq!(o("/srv/b", Failed, Missing), None);
+    }
+
+    #[test]
+    fn home_and_temp_never_exempt_a_system_place() {
+        let (r, p) = (Path::new, Some);
+        let usr = r("/usr/bin/butler");
+        assert!(!exempt(usr, p(r("/")), None)); // HOME=/
+        assert!(!exempt(usr, None, p(r("/usr")))); // TMPDIR=/usr
+        assert!(!exempt(usr, p(r("/")), p(r("/")))); // both
+        assert!(!exempt(
+            r("/usr/local/bin/butler"),
+            p(r("/home/a")),
+            p(r("/tmp"))
+        ));
+        assert!(!exempt(r("/opt/b/butler"), p(r("/")), None));
+        assert!(exempt(
+            r("/home/a/.local/bin/butler"),
+            p(r("/home/a")),
+            p(r("/tmp"))
+        ));
+        assert!(exempt(r("/tmp/x/butler"), p(r("/home/a")), p(r("/tmp"))));
+        assert!(!exempt(r("/srv/butler"), p(r("/home/a")), p(r("/tmp"))));
+    }
+
+    #[test]
+    fn home_needs_two_directory_names() {
+        let exe = Path::new("/home/ann/butler");
+        assert!(!exempt(exe, Some(Path::new("/")), None));
+        assert!(!exempt(exe, Some(Path::new("/home")), None));
+        assert!(exempt(exe, Some(Path::new("/home/ann")), None));
+    }
+
+    #[test]
+    fn system_library_folders_match_whole_names() {
+        assert!(is_system_place(Path::new("/lib/x")));
+        assert!(is_system_place(Path::new("/lib32/x")));
+        assert!(is_system_place(Path::new("/lib64/x")));
+        assert!(!is_system_place(Path::new("/library/x")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_hangs_is_ended_after_the_limit() {
+        let t = std::time::Instant::now();
+        let r = run_limited(
+            Path::new("/bin/sleep"),
+            &[],
+            Path::new("30"),
+            std::time::Duration::from_millis(300),
+        );
+        assert_eq!(r, Failed);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(
+            run_limited(
+                Path::new("/bin/true"),
+                &[],
+                Path::new("x"),
+                std::time::Duration::from_secs(5)
+            ),
+            Named
+        );
+        assert_eq!(
+            run_limited(
+                Path::new("/bin/false"),
+                &[],
+                Path::new("x"),
+                std::time::Duration::from_secs(5)
+            ),
+            NotNamed
+        );
     }
 }

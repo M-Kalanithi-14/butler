@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Butler
+Source: https://github.com/M-Kalanithi-14/butler
+
+Files: *
+Copyright: 2026 Butler contributors
+License: MIT or Apache-2.0
+ Butler is licensed under either of the MIT licence or the Apache licence,
+ version 2.0, at your option. The full texts are in
+ /usr/share/doc/butler/LICENSE-MIT and /usr/share/doc/butler/LICENSE-APACHE.

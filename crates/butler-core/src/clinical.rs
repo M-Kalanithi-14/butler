@@ -43,6 +43,39 @@ pub struct AuditReport {
     pub entries: u64,
 }
 
+/// The log stays locked from checking its last line until the new entry is complete.
+pub(crate) struct AuditLine {
+    file: File,
+    seq: u64,
+    prev: String,
+    lead: &'static str,
+}
+
+/// A secondary audit failure must not change the command's error kind or exit code.
+pub(crate) fn audited<T>(result: Result<T>, audit: Result<()>) -> Result<T> {
+    let Err(a) = audit else { return result };
+    let Err(mut e) = result else {
+        return Err(Error::User(format!(
+            "done, but the audit line could not be written: {a}"
+        )));
+    };
+    let note = format!(". The audit line also could not be written: {a}");
+    match &mut e {
+        Error::User(s)
+        | Error::Policy(s)
+        | Error::Conflict(s)
+        | Error::Integrity(s)
+        | Error::Internal(s)
+        | Error::RepoLocked(s)
+        | Error::RefConflict { name: s }
+        | Error::Stopped { text: s, .. } => s.push_str(&note),
+        Error::Io { source, .. } => {
+            *source = std::io::Error::new(source.kind(), format!("{source}{note}"));
+        }
+    }
+    Err(e)
+}
+
 impl Repo {
     pub fn is_clinical(&self) -> Result<bool> {
         Ok(self.config_get("profile.name")?.as_deref() == Some("clinical"))
@@ -248,11 +281,21 @@ impl Repo {
         self.store.root.join("logs")
     }
 
+    /// `audit` for a change that is already done: when the line cannot be written, the message says that the
+    /// change happened (the command still ends in an error).
+    pub(crate) fn audit_done(&self, event: &str, detail: Value2) -> Result<()> {
+        audited(Ok(()), self.audit(event, detail))
+    }
+
     /// Append one event to `logs/audit.log` (clinical profile only). Each line holds the BLAKE3 hash of the line before.
-    /// shortcut: the whole file is read on each append, fine for thousands of lines; keep a tail offset when it is not.
     pub fn audit(&self, event: &str, detail: Value2) -> Result<()> {
+        self.finish_audit(self.prepare_audit()?, event, detail)
+    }
+
+    /// shortcut: the whole file is read on each append, fine for thousands of lines; keep a tail offset when it is not.
+    fn prepare_audit(&self) -> Result<Option<AuditLine>> {
         if !self.is_clinical()? {
-            return Ok(());
+            return Ok(None);
         }
         let dir = self.audit_dir();
         fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
@@ -284,6 +327,50 @@ impl Repo {
             }
             None => (1, "0".repeat(64)),
         };
+        let lead = if text.is_empty() || text.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        Ok(Some(AuditLine {
+            file: f,
+            seq,
+            prev,
+            lead,
+        }))
+    }
+
+    pub(crate) fn prepare_push_audit(&self) -> Result<Option<AuditLine>> {
+        let line = self.prepare_audit()?;
+        if let Some(entry) = &line {
+            // Check the second file without changing the hash. A first entry creates it.
+            let head = self.audit_dir().join("audit.head");
+            if let Err(e) = fs::OpenOptions::new().write(true).open(&head) {
+                if entry.seq != 1 || e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(Error::io(&head, e));
+                }
+            }
+        }
+        Ok(line)
+    }
+
+    pub(crate) fn finish_audit(
+        &self,
+        line: Option<AuditLine>,
+        event: &str,
+        detail: Value2,
+    ) -> Result<()> {
+        let Some(AuditLine {
+            file: mut f,
+            seq,
+            prev,
+            lead,
+        }) = line
+        else {
+            return Ok(());
+        };
+        let dir = self.audit_dir();
+        let path = dir.join("audit.log");
         let line = json!({
             "seq": seq,
             "time": jiff::Timestamp::now().to_string(),
@@ -294,11 +381,6 @@ impl Repo {
             "prev_hash": prev,
         })
         .to_string();
-        let lead = if text.is_empty() || text.ends_with('\n') {
-            ""
-        } else {
-            "\n"
-        };
         f.write_all(format!("{lead}{line}\n").as_bytes())
             .map_err(|e| Error::io(&path, e))?;
         // second copy of the newest hash: it catches a change to the last line

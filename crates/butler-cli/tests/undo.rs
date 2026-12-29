@@ -195,7 +195,9 @@ fn stash_is_never_pushed_cloned_or_exported() {
     }
     let t = setup();
     let d = t.path();
-    let remote = t.path().join("shared");
+    // the shared folder is outside the project: a remote inside it is refused
+    let rt = tempfile::tempdir().unwrap();
+    let remote = rt.path().join("shared");
     fs::create_dir(&remote).unwrap();
     put(d, "a.txt", "one\n");
     commit(d, "first");
@@ -282,7 +284,9 @@ fn amend_is_refused_for_a_tagged_version() {
 fn amend_is_refused_for_a_pushed_version() {
     let t = setup();
     let d = t.path();
-    let remote = t.path().join("shared");
+    // the shared folder is outside the project: a remote inside it is refused
+    let rt = tempfile::tempdir().unwrap();
+    let remote = rt.path().join("shared");
     fs::create_dir(&remote).unwrap();
     put(d, "a.txt", "one\n");
     commit(d, "first");
@@ -497,8 +501,10 @@ fn stash_push_reset_failure_leaves_no_stash_and_the_work_in_place() {
 fn amend_is_refused_when_a_remote_cannot_be_read() {
     let t = setup();
     let d = t.path();
-    let remote = t.path().join("shared");
-    let moved = t.path().join("shared-moved");
+    // the shared folder is outside the project: a remote inside it is refused
+    let rt = tempfile::tempdir().unwrap();
+    let remote = rt.path().join("shared");
+    let moved = rt.path().join("shared-moved");
     fs::create_dir(&remote).unwrap();
     put(d, "a.txt", "one\n");
     commit(d, "first");

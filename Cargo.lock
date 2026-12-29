@@ -249,11 +249,11 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "butler-adapter-proto"
-version = "1.2.1"
+version = "1.3.0"
 
 [[package]]
 name = "butler-adapters"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "blake3",
  "butler-policy",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "butler-chunker"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "fastcdc",
  "proptest",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "butler-cli"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -301,6 +301,7 @@ dependencies = [
  "open",
  "png",
  "resvg",
+ "rustls",
  "self-replace",
  "serde_json",
  "sha2",
@@ -316,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "butler-core"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "blake3",
  "butler-adapters",
@@ -345,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "butler-gui"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "butler-core",
@@ -362,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "butler-policy"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "butler-types",
  "globset",
@@ -372,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "butler-prov"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "butler-types",
  "jiff",
@@ -381,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "butler-remote"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "blake3",
  "butler-store",
@@ -393,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "butler-shell"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "butler-types",
  "winreg",
@@ -401,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "butler-store"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "blake3",
  "butler-types",
@@ -411,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "butler-types"
-version = "1.2.1"
+version = "1.3.0"
 dependencies = [
  "blake3",
  "ciborium",

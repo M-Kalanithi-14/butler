@@ -1,6 +1,117 @@
 //! SPEC-004 FR-12/FR-13: every text key the UI and the tour use exists in all three languages.
 use butler_gui::i18n::{catalogue, LANGUAGES};
 
+#[test]
+fn clinical_hides_the_whole_free_space_section() {
+    let js = include_str!("../ui/app.js");
+    assert!(js.contains("$('care-gc').hidden = c.clinical"));
+    assert!(include_str!("window/care.mjs").contains("page.isHidden('#care-gc')"));
+}
+
+#[test]
+fn free_space_result_includes_retention_notes_and_warnings() {
+    let js = include_str!("../ui/app.js");
+    let run = js
+        .split("'care_gc_run'")
+        .nth(1)
+        .unwrap()
+        .split("function careGit")
+        .next()
+        .unwrap();
+    assert!(run.contains("r.retention.note") && run.contains("r.retention.warnings"));
+    assert!(
+        run.contains("care.gc.details") && run.contains("$('care-gc-result').textContent = msg")
+    );
+}
+
+#[test]
+fn changed_free_space_question_explains_why_it_is_asked_again() {
+    let js = include_str!("../ui/app.js");
+    let question = js
+        .split("while (trial)")
+        .nth(1)
+        .unwrap()
+        .split("'care_gc_run'")
+        .next()
+        .unwrap();
+    assert!(question.contains("care.gc.changed") && question.contains("care.gc.trial"));
+}
+
+#[test]
+fn research_package_progress_is_in_versions() {
+    let html = include_str!("../ui/index.html");
+    let versions = html
+        .split("<section data-view=\"versions\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert!(versions.contains("id=\"crate-working\"") && versions.contains("role=\"status\""));
+    let js = include_str!("../ui/app.js");
+    assert!(js.contains("'crate-working'"));
+}
+
+#[test]
+fn file_list_window_test_expects_the_txt_action() {
+    let script = include_str!("window/lists.mjs");
+    let actions = script
+        .lines()
+        .find(|s| {
+            s.contains("assert.deepEqual(names(l.ents)")
+                && s.contains("Save a copy of this version")
+        })
+        .unwrap();
+    assert!(
+        actions.contains("Never save files of this type (*.txt)"),
+        "{actions}"
+    );
+}
+
+#[test]
+fn version_list_window_test_includes_the_research_package() {
+    let script = include_str!("window/lists.mjs");
+    let actions = script
+        .lines()
+        .find(|s| s.contains("const VERSION ="))
+        .unwrap();
+    assert!(
+        actions.contains(catalogue("en")["care.crate.entry"]),
+        "{actions}"
+    );
+}
+
+#[test]
+fn branch_guide_marks_one_actions_button() {
+    let script = include_str!("window/guide-pictures.mjs");
+    let marks = script
+        .lines()
+        .find(|s| s.contains("pic('branches',"))
+        .unwrap();
+    assert_eq!(
+        marks
+            .matches("#branches li|text=experiment >> button")
+            .count(),
+        1
+    );
+    assert!(marks.contains("button[aria-haspopup=menu]"));
+}
+
+#[test]
+fn managed_updates_offer_the_package_page_in_each_language() {
+    for (code, ..) in LANGUAGES {
+        let c = catalogue(code);
+        assert!(c["update.managed"].contains("{cmd}") && !c["update.managed"].contains("{url}"));
+        for key in ["update.package", "update.package_only"] {
+            assert!(
+                c[key].contains("{v}") && c[key].contains("{url}"),
+                "{code}: {key}"
+            );
+            assert_eq!(c[key].contains("{cmd}"), key == "update.package");
+        }
+    }
+}
+
 /// Values of `attr="..."` in a text.
 fn attr_values<'a>(text: &'a str, attr: &str) -> Vec<&'a str> {
     let pat = format!("{attr}=\"");
@@ -96,7 +207,7 @@ fn every_request_goes_through_an_operation_object() {
 }
 
 /// SPEC-004 FR-30: every visible label of Alfred (button, switch, menu entry, screen title in `index.html`) is named in the
-/// guide. `release.ps1` runs this test before it builds. A label that needs no guide text goes in NO_GUIDE_TEXT, with why.
+/// guide. A label that needs no guide text goes in NO_GUIDE_TEXT, with why.
 #[test]
 fn every_alfred_label_is_named_in_the_guide() {
     const NO_GUIDE_TEXT: &[&str] = &[];

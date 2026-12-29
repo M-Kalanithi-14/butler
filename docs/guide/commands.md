@@ -1641,7 +1641,7 @@ Check the audit log of the clinical profile.
 
 Check that no line of the audit log was changed, removed or added. Takes no options beyond the global ones.
 
-**When you need it.** You use the clinical profile and want to check that nobody changed the audit log. The check does not show actions that Butler did not write down: see the warning on the page of all releases.
+**When you need it.** You use the clinical profile and want to check that nobody changed the audit log. Butler 1.3.0 and Alfred 1.4.0 repair gaps in the clinical audit log. The check cannot recover entries that earlier versions never wrote.
 
 **Read the answer.** `Audit log is intact: 5 entries.` is good. If a line was changed, removed or added, Butler says so.
 
@@ -1938,6 +1938,29 @@ error: no repository adapter 'text' in C:\demo\my-project\.butler\adapters
 The error means no adapter of that name is installed in this repository.
 
 ## Updates
+
+### install
+
+Add Alfred, Butler's desktop app, to your account on Windows or Linux.
+
+#### install alfred
+
+```console
+butler install alfred
+```
+
+Butler shows the version, download size and installation folder, then asks once. It checks the signature of the download before installing Alfred. Open Alfred from the Start menu on Windows or the applications menu on Linux.
+
+If you already have Alfred, Butler shows its version and offers an update only when a newer version is available.
+
+**Installed with winget, Scoop, a `.deb` or an `.rpm`?** Butler shows how to update that copy and leaves it alone. Use `--force` only if you want a separate copy for your account. Butler reports which copy comes first on PATH. On Linux, the separate menu entry is **Alfred (user copy)** (`alfred-butler-user.desktop`). If both installations would use the same files or Windows registration, Butler stops.
+
+| Option | What it does |
+| --- | --- |
+| `--yes` | Skip the question: `butler install alfred --yes`. Required without a terminal. Butler still checks the signature. |
+| `--force` | Allow a second copy beside a package installation. This does not skip confirmation or replace the package. |
+
+On Linux, `install.sh --uninstall` leaves Alfred installed by `--alfred`. To remove that copy, delete `~/.local/bin/alfred.AppImage`, `~/.local/bin/.alfred-version`, `~/.local/share/applications/alfred-butler.desktop` and `~/.local/share/icons/hicolor/128x128/apps/alfred-butler.png`.
 
 ### update
 

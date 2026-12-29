@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { docx } from './fixtures.mjs';
+import { pick, pickBtn } from './menu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_DEBUG_EXE || path.resolve(here, '../../src-tauri/target/debug/butler-desktop.exe');
@@ -287,7 +288,8 @@ async function pic(name, { vh = 1800, top = null, bottom = null, pad = 16, lead 
       made.push(f);
     }
     if (marks.length) await drawMarks(marks, theme);
-    await page.screenshot({ path: path.join(out, file), clip, fullPage: true });
+    // Full-page capture resizes the WebView, closing an open Actions list before the dark shot.
+    await page.screenshot({ path: path.join(out, file), clip, fullPage: bottom !== '#ctx' });
     await clearMarks();
     made.push(file);
   }
@@ -365,7 +367,7 @@ await page.evaluate(() => { for (const e of [document.getElementById('tl-pane'),
 await page.click('#timeline > li:nth-child(1) > button');
 await page.waitForSelector('#files button');
 await page.click('#files button:has-text("notes.md")');
-await page.waitForSelector('#replace:visible');
+await page.waitForSelector('#f-actions:visible');
 await settle();
 await page.frameLocator('#diff').locator('body').filter({ hasText: 'hall' }).waitFor();
 // the list of versions is made short for this picture: the part below it, which the picture shows, is then on the first screens
@@ -373,8 +375,8 @@ await page.evaluate(() => { document.getElementById('tl-pane').style.maxHeight =
 await frames(); await sleep(500);
 await page.frameLocator('#diff').locator('body').filter({ hasText: 'hall' }).waitFor();
 console.log('diff text in frame:', (await page.frameLocator('#diff').locator('body').innerText()).slice(0, 60).replace(/\n/g, ' '));
-await pic('versions-file-actions', { vh: 3400, top: '#h-diff', bottom: '#blame', pad: 240, marks: [{ sel: '#copy', side: 'left' }, { sel: '#replace', side: 'top' }, { sel: '#blame', side: 'left' }, { sel: '#lock', side: 'top' }, { sel: '#unlock', side: 'top' }] });
-await page.click('#blame');
+await pic('versions-file-actions', { vh: 3400, top: '#h-diff', bottom: '#f-actions', pad: 240, marks: [{ sel: '#f-actions', side: 'left' }] });
+await pickBtn(page, '#f-actions', 'Who changed');
 await page.waitForSelector('#blame-list li');
 await settle();
 await pic('blame', { vh: 1900, top: '#blame-box', bottom: '#blame-list' });
@@ -387,24 +389,7 @@ await page.waitForSelector('#timeline li:has-text("Reviewer")');
 await page.click('#timeline li:has-text("Reviewer") > button');
 await page.waitForSelector('#version-actions:not([hidden])');
 await settle();
-await pic('version-actions', { vh: 1400, top: '#version-actions', bottom: '#version-actions', pad: 40, lead: 0, marks: [{ sel: '#v-revert', side: 'left' }, { sel: '#v-pick', side: 'left' }, { sel: '#v-amend', side: 'left' }] });
-// each explanation stands directly beside its own button, in the wide window, at 800 px and in Tamil
-const oneRowEach = async (what) => {
-  const r = await page.evaluate(() => { const b = (id) => document.getElementById(id).getBoundingClientRect(), p = document.querySelector('#version-actions > p.meta:not(#v-revert-hint)').getBoundingClientRect();
-    return { revert: [b('v-revert'), b('v-revert-hint')], amend: [b('v-amend'), p] }; });
-  for (const [k, [btn, hint]] of Object.entries(r)) assert(hint.left >= btn.right && hint.top < btn.bottom && hint.bottom > btn.top, `${what}: the explanation of "${k}" is not beside its button`);
-};
-await oneRowEach('1100 px');
-await page.setViewportSize({ width: 800, height: 1400 }); await frames(); await oneRowEach('800 px');
-await page.setViewportSize({ width: 1100, height: 1400 }); await frames();
-await page.selectOption('#lang', 'ta');
-await page.waitForFunction(() => document.documentElement.lang === 'ta');
-if (await page.evaluate(() => document.getElementById('lang-dlg').open)) { await page.click('#lang-dlg-close'); await page.waitForFunction(() => !document.getElementById('lang-dlg').open); }
-await frames(); await oneRowEach('Tamil'); await page.setViewportSize({ width: 800, height: 1400 }); await frames(); await oneRowEach('Tamil, 800 px');
-await page.setViewportSize({ width: 1100, height: 1400 });
-await page.selectOption('#lang', 'en');
-await page.waitForFunction(() => document.documentElement.lang === 'en');
-await frames();
+await pic('version-actions', { vh: 1400, top: '#version-actions', bottom: '#version-actions', pad: 40, lead: 0, marks: [{ sel: '#v-actions', side: 'left' }] });
 await page.uncheck('#g-all');
 
 // search
@@ -429,7 +414,7 @@ await pic('diff', { readme: 'diff', vh: 1700, top: '#h-diff', bottom: '#diff', p
 await nav('branches');
 await page.waitForSelector('#branches li');
 await page.fill('#bname', '');
-await pic('branches', { readme: 'branches', vh: 1400, top: '#h-br', bottom: '#bcreate', pad: 16, marks: [{ sel: '#branches li|text=experiment >> button:first-of-type', side: 'top' }, { sel: '#branches li|text=experiment >> button:nth-of-type(2)', side: 'top' }, { sel: '#bname', side: 'left' }, { sel: '#bcreate', side: 'right' }] });
+await pic('branches', { readme: 'branches', vh: 1400, top: '#h-br', bottom: '#bcreate', pad: 16, marks: [{ sel: '#branches li|text=experiment >> button[aria-haspopup=menu]', side: 'top' }, { sel: '#bname', side: 'left' }, { sel: '#bcreate', side: 'right' }] });
 
 // Autosaves (a folder of its own)
 await openFolder(D.drafts);
@@ -439,13 +424,13 @@ await settle();
 await page.click('#autosaves li button, #autosaves button >> nth=0');
 await page.waitForSelector('#as-detail:not([hidden])');
 await settle();
-await pic('autosaves', { vh: 1900, top: '#as-heading', bottom: '#autosaves', pad: 16, marks: [{ sel: '#autosaves', side: 'left' }, { sel: '#as-look', side: 'left' }, { sel: '#as-bring', side: 'top' }, { sel: '#as-copy', side: 'top' }, { sel: '#as-version', side: 'top' }, { sel: '#as-delete', side: 'left' }] });
+await pic('autosaves', { vh: 1900, top: '#as-heading', bottom: '#autosaves', pad: 16, marks: [{ sel: '#autosaves', side: 'left' }, { sel: '#as-menu', side: 'left' }] });
 
 // Merge: the preview, then the conflicts
 await openFolder(D.merge);
 await nav('branches');
 await page.waitForSelector('#branches li:has-text("design-update")');
-await page.click('#branches li:has-text("design-update") button:has-text("Merge")');
+await pick(page, '#branches li:has-text("design-update")', 'Merge');
 await page.waitForSelector('#v-merge:not([hidden]) #merge-files li');
 await settle();
 await pic('merge', { vh: 1100, top: '#h-merge', bottom: '#merge-start-row', pad: 16, marks: [{ sel: '#merge-files', side: 'left' }, { sel: '#merge-start', side: 'left' }] });
@@ -454,13 +439,16 @@ await page.waitForSelector('#merge-conflicts li');
 await settle();
 await page.click('#merge-conflicts li:has-text("prices.csv") button');
 await page.waitForSelector('#merge-side:not([hidden])');
-await page.click('#keep-theirs');
+// Answer the native questions only in this synthetic merge.
+await page.evaluate(() => { window.__nativeConfirm = window.confirm; window.confirm = async () => state.repo.endsWith('newsletter'); });
+await pickBtn(page, '#merge-actions', 'Keep theirs');
 await settle();
+await page.evaluate(() => { window.confirm = window.__nativeConfirm; delete window.__nativeConfirm; }); // restore native confirm
 await page.waitForSelector('#merge-conflicts li');
 await page.click('#merge-conflicts li:has-text("intro.md") button');
 await page.waitForSelector('#merge-side:not([hidden])');
 await settle();
-await pic('merge-conflicts', { vh: 1900, top: '#h-merge', bottom: '#merge-cancel', pad: 40, marks: [{ sel: ['#merge-conflicts'], side: 'left' }, { sel: ['#keep-mine', '#keep-theirs', '#mark-resolved'], side: 'top' }, { sel: '#merge-left', side: 'left' }, { sel: '#merge-finish', side: 'bottom' }, { sel: '#merge-cancel', side: 'bottom' }] });
+await pic('merge-conflicts', { vh: 1900, top: '#h-merge', bottom: '#merge-cancel', pad: 40, marks: [{ sel: ['#merge-conflicts'], side: 'left' }, { sel: '#merge-actions', side: 'top' }, { sel: '#merge-left', side: 'left' }, { sel: '#merge-finish', side: 'bottom' }, { sel: '#merge-cancel', side: 'bottom' }] });
 await page.click('#merge-cancel');
 await settle();
 
@@ -510,6 +498,61 @@ await nav('changes');
 await page.evaluate(() => showClosing(state.T['close.waiting']));
 await pic('closing-message', { vh: 720, top: '#closing-note', bottom: '#closing-note', pad: 24, x: 240, width: 845 });
 await page.evaluate(() => { document.getElementById('closing-note').hidden = true; });
+
+// The garden club shares its plan. Keep this history separate from the long graph above.
+const club = fresh('club'), shared = path.join(root, 'shared');
+mkdirSync(shared, { recursive: true });
+put(club, 'plans/fair.txt', 'Book the hall for May.\n');
+put(club, '.butlerignore', '*.tmp\n');
+put(club, 'draft.tmp', 'Working notes\n');
+cli(club, ['commit', '-m', 'Book the hall'], at(2026, 3, 12, 10));
+cli(club, ['lock', 'plans/fair.txt', '--note', 'Checking the date']);
+// Lock creation uses the real clock even in a hooks build. Fix only this demo record's time.
+const lockFile = path.join(club, '.butler', 'locks.json');
+const locks = JSON.parse(readFileSync(lockFile, 'utf8'));
+locks[0].time = at(2026, 3, 12, 11);
+writeFileSync(lockFile, JSON.stringify(locks));
+await openFolder(club);
+await nav('settings');
+await page.waitForSelector('#ign-list li:has-text("draft.tmp")');
+await page.waitForSelector('#locks-list li:has-text("Checking the date")');
+await pic('ignore-rules', { top: '#ign-card', bottom: '#ign-card', marks: [{ sel: '#ign-text' }, { sel: '#ign-save' }, { sel: '#ign-list' }] });
+await pic('locks', { top: '#care-locks', bottom: '#care-locks', marks: [{ sel: '#locks-list li' }, { sel: '#locks-list button', side: 'right' }] });
+await page.click('#care-quick');
+await page.waitForSelector('#care-check-result:has-text("All good")');
+await page.evaluate(() => { window.__nativeConfirm = window.confirm; window.confirm = async () => false; }); // decline the trial, never run the cleanup
+await page.click('#care-gc-go');
+await page.waitForSelector('#care-gc-result:has-text("Trial run, nothing was changed")');
+await settle();
+await page.fill('#care-git-to', path.join(root, 'club-git'));
+await pic('project-care', { top: '#care-card', bottom: '#care-git', marks: [{ sel: '#care-quick' }, { sel: '#care-full', side: 'right' }, { sel: '#care-gc-go' }, { sel: '#care-git-to' }] });
+await page.evaluate(() => { window.confirm = window.__nativeConfirm; delete window.__nativeConfirm; }); // restore native confirm
+await nav('versions');
+await page.click('#timeline li > button');
+await page.waitForSelector('#version-folders:not([hidden])');
+await page.click('#version-folders summary');
+await page.waitForSelector('#saved-folders li:has-text("plans")');
+await pic('restore-folder', { top: '#version-actions', bottom: '#version-actions', marks: [{ sel: '#v-actions', side: 'right' }, { sel: '#saved-folders button', side: 'right' }] });
+await page.setViewportSize({ width: 1100, height: 1100 });
+await page.click('#timeline li > button', { button: 'right', position: { x: 20, y: 10 } });
+await page.waitForSelector('#ctx button:has-text("RO-Crate")');
+await pic('version-menu', { vh: 1100, bottom: '#ctx', keepFocus: true, marks: [{ sel: '#ctx button|text=Name this version' }, { sel: '#ctx button|text=Save a copy' }, { sel: '#ctx button|text=RO-Crate' }, { sel: '#ctx button|text=Go back' }] });
+await page.keyboard.press('Escape');
+await pickBtn(page, '#v-actions', 'Name this version');
+await page.fill('#nm-name', 'fair-plan');
+await page.fill('#nm-msg', 'Ready to share');
+await pic('name-version', { vh: 720, height: 720, marks: [{ sel: '#nm-name' }, { sel: '#nm-msg' }, { sel: '#nm-extra fieldset' }] });
+await page.click('#nm-dlg button[value=cancel]');
+cli(club, ['unlock', 'plans/fair.txt']);
+cli(club, ['remote', 'add', 'origin', shared]);
+await openFolder(club);
+await nav('sync');
+await page.waitForSelector('#sync-list li');
+await pic('shared-folders', { bottom: '#sync-list', marks: [{ sel: '#sync-add' }, { sel: '#sync-list li' }] });
+await nav('home');
+await page.fill('#copy-from', shared);
+await page.fill('#copy-to', path.join(root, 'club-copy'));
+await pic('copy-project', { top: '#copy-card', bottom: '#copy-card', marks: [{ sel: '#copy-from' }, { sel: '#copy-to' }, { sel: '#copy-go' }] });
 
 // a language that is not checked: the lasting warning (the popup is closed first)
 await nav('home'); // a short page: the language list at the bottom of the menu is in the picture

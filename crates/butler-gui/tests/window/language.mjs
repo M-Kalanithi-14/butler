@@ -180,7 +180,7 @@ try {
   await step('quick changes ta, hi, en, ta with a slow first answer: text, lang, menu, warning and popup agree', async () => {
     await page.evaluate(() => {
       const old = window.__TAURI__, inv = old.core.invoke.bind(old.core); let n = 0;
-      window.__TAURI__ = { ...old, core: { ...old.core, invoke: async (c, a) => { const r = inv(c, a); if (c === 'call' && a.cmd === 'i18n' && a.args.lang === 'ta' && n++ === 0) await new Promise((x) => setTimeout(x, 1500)); return r; } } };
+      window.__TAURI__ = { ...old, dialog: old.dialog, core: { ...old.core, invoke: async (c, a) => { const r = inv(c, a); if (c === 'call' && a.cmd === 'i18n' && a.args.lang === 'ta' && n++ === 0) await new Promise((x) => setTimeout(x, 1500)); return r; } } };
     });
     await pick('en');
     await page.evaluate(async () => { // the first answer (ta) arrives last

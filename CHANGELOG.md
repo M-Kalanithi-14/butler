@@ -10,9 +10,16 @@
 >
 > Update with `butler update`, or in Alfred with Settings > Updates. If Scoop installed them, run `scoop update`, then `scoop update butler alfred`. Details: https://m-kalanithi-14.github.io/butler/docs/releases.html
 >
-> **Clinical profile, all versions up to Butler 1.2.1 and Alfred 1.3.1: the audit log misses some actions.** These leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. Write them down by hand until a later version repairs this. Other projects are not affected.
+> **Clinical audit gaps repaired in Butler 1.3.0 and Alfred 1.4.0.** Up to Butler 1.2.1 and Alfred 1.3.1, these actions leave no line: delete a tag or milestone, rename or change a branch, a merge that only moves the branch forward, pull, push and stash. The repair covers new actions only. On older versions, keep a separate record. Other projects are not affected.
 >
 > **Installed with Scoop: do not use the update button of Alfred 1.2.0 to 1.3.1.** It installs a second Alfred, and the copy from Scoop stays old. Use `scoop update alfred`. In Butler 1.1.0, `butler update` replaces the file without telling Scoop or winget; use `scoop update butler`. Butler 1.2.0 repairs this for Butler.
+
+## Butler 1.3.0 and Alfred 1.4.0 (unreleased)
+
+- Linux x86_64: install Butler with `install.sh` and add Alfred with `butler install alfred`. Both programs also have Debian and RPM packages. Alfred is available as an AppImage.
+- The clinical audit log now records the actions listed above. Missing entries from earlier versions cannot be reconstructed.
+
+- Butler commands that ask for confirmation now decline without a terminal unless you pass `--yes`. Piping `y` no longer confirms the action.
 
 ## Butler 1.2.1 and Alfred 1.3.1 (2026-12-26)
 

@@ -16,14 +16,16 @@ mod branch;
 mod clinical;
 mod config;
 pub use config::{
-    update_dir, update_dir_existing, update_dir_path, update_managed_by, update_mode,
-    user_config_get, user_config_list, user_config_set, UpdateMode, GUI_LANGUAGES,
+    package_owner, update_dir, update_dir_existing, update_dir_path, update_managed_by,
+    update_mode, user_config_get, user_config_list, user_config_set, PackageOwner, UpdateMode,
+    GUI_LANGUAGES,
 };
 mod diff;
 mod git;
 mod graph;
 mod history;
 mod html;
+mod ignore_rules;
 mod index;
 mod links;
 mod locks;
@@ -48,6 +50,7 @@ pub use git::{GitExport, LFS_THRESHOLD};
 pub use graph::{EdgeKind, GraphEdge, GraphLane, GraphLayout, GraphNode, GRAPH_COLOURS};
 pub use history::{Blame, BlameLine, SearchHit, SearchOpts};
 pub use html::render as render_html;
+pub use ignore_rules::{IgnoreAdded, IgnoreText};
 use index::{IEntry, Index};
 pub use merge::{ConflictInfo, MergeResult};
 pub use prov::{RerunResult, RunResult};

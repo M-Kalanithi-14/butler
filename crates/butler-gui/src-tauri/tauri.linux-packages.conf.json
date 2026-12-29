@@ -1,0 +1,34 @@
+{
+  "productName": "alfred-butler",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "targets": ["deb", "rpm"],
+    "publisher": "M-Kalanithi-14 <74541319+M-Kalanithi-14@users.noreply.github.com>",
+    "category": "Utility",
+    "longDescription": "Alfred lets you save versions of documents, spreadsheets and images, compare changes and restore earlier versions without using the command line.",
+    "linux": {
+      "deb": {
+        "depends": ["libc6 (>= 2.35)"],
+        "changelog": "packaging/changelog",
+        "recommends": ["xdg-utils"],
+        "section": "vcs",
+        "desktopTemplate": "packaging/alfred.desktop",
+        "files": {
+          "/usr/share/doc/alfred-butler/Alfred-THIRD-PARTY.txt": "Alfred-THIRD-PARTY.txt",
+          "/usr/share/doc/alfred-butler/copyright": "packaging/copyright",
+          "/usr/share/doc/alfred-butler/LICENSE-MIT": "../../../LICENSE-MIT",
+          "/usr/share/doc/alfred-butler/LICENSE-APACHE": "../../../LICENSE-APACHE"
+        }
+      },
+      "rpm": {
+        "depends": ["libc.so.6(GLIBC_2.35)(64bit)", "libwebkit2gtk-4.1.so.0()(64bit)", "libjavascriptcoregtk-4.1.so.0()(64bit)", "libgtk-3.so.0()(64bit)"],
+        "desktopTemplate": "packaging/alfred.desktop",
+        "files": {
+          "/usr/share/licenses/alfred-butler/Alfred-THIRD-PARTY.txt": "Alfred-THIRD-PARTY.txt",
+          "/usr/share/licenses/alfred-butler/LICENSE-MIT": "../../../LICENSE-MIT",
+          "/usr/share/licenses/alfred-butler/LICENSE-APACHE": "../../../LICENSE-APACHE"
+        }
+      }
+    }
+  }
+}

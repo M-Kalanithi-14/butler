@@ -591,13 +591,18 @@ Section "Butler" SecMain
   Call NoLink
   StrCpy $0 "$INSTDIR\uninstall.exe"
   Call NoLink
+  StrCpy $0 "$INSTDIR\Butler-THIRD-PARTY.txt"
+  Call NoLink
   Call BusyCheck
   SetOutPath "$INSTDIR"
+  StrCpy $0 "$INSTDIR\Butler-THIRD-PARTY.txt"
+  Call Replaceable
   StrCpy $0 "$INSTDIR\butler.exe"
   Call Replaceable
   StrCpy $0 "$INSTDIR\uninstall.exe"
   Call Replaceable
   File "/oname=butler.exe" "${BUTLER_EXE}"
+  File "/oname=Butler-THIRD-PARTY.txt" "${NOTICES}"
   File "/oname=LICENSE-MIT.txt" "${LICENSE_MIT}"
   File "/oname=LICENSE-APACHE.txt" "${LICENSE_APACHE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -734,6 +739,7 @@ Section "Uninstall"
   SetFileAttributes "$INSTDIR\butler.exe" NORMAL ; a read-only file must not stop the removal
   SetFileAttributes "$INSTDIR\uninstall.exe" NORMAL
   Delete "$INSTDIR\butler.exe"
+  Delete "$INSTDIR\Butler-THIRD-PARTY.txt"
   Delete "$INSTDIR\LICENSE-MIT.txt"
   Delete "$INSTDIR\LICENSE-APACHE.txt"
   Delete "$INSTDIR\uninstall.exe"

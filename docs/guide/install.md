@@ -1,6 +1,6 @@
 # Install and update
 
-This page tells you what to download, how to install it, and how to keep it up to date. Windows 64-bit is the system with installers. On Linux you build Butler from the source code.
+This page tells you what to download, how to install it, and how to keep it up to date. Choose the Windows files below or go to [Install on Linux](#install-on-linux).
 
 ## What to download
 
@@ -162,25 +162,147 @@ Open Windows Settings, **Apps**, **Installed apps**. Choose **Butler** or **Alfr
 
 ## Install on Linux
 
-There is no Linux installer. Build Butler from the source code. You need Rust, the programming language, from rustup.rs.
+Linux downloads start with Butler 1.3.0 and Alfred 1.4.0 for x86_64. Check the [release list](https://github.com/M-Kalanithi-14/butler/releases) for the two versions. Earlier releases have Windows files only.
 
-```console
-git clone https://github.com/M-Kalanithi-14/butler
-cd butler
-cargo build --release -p butler-cli
+Choose one way to install:
+
+- **For your account only:** use `install.sh` below. You do not need administrator rights.
+- **For everyone:** [add the signed package repository](#check-the-repository-key) to get updates through your system, or [download individual files](#packages-and-the-portable-window). Installing packages may ask for an administrator password.
+
+**Do not keep a copy from `install.sh` alongside a package from the repository.** Your terminal may start the older copy. Before switching, remove the old installation, including Alfred if you installed it separately. Use the same method for both programs.
+
+Arch Linux packages in the AUR (`butler-bin` and `alfred-butler-bin`) and a Homebrew tap for Butler on Linux are planned. Neither is available yet.
+
+### Install for yourself
+
+Download the script, read it and run it without `sudo`. It checks the file against the SHA-256 written in the script and installs Butler in `~/.local/bin`. The checksum cannot protect you if the script itself has changed. Use the project's protected `main` branch or the signed script on the release page.
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/M-Kalanithi-14/butler/main/install.sh
+less install.sh
+sh install.sh
 ```
 
-The program is then `target/release/butler`. Copy it to a folder that is on your PATH.
+Open a new terminal if asked. Run `butler install alfred` to add the window to the applications menu, or use `sh install.sh --alfred` for both. To update Butler, run `butler update`. To remove just Butler and its PATH entry, run `sh install.sh --uninstall`. See [the Alfred command](commands.md#install-alfred) for removal of the window. For PDF text comparisons, install `poppler-utils` on Debian or Ubuntu.
 
-> **Note:** Alfred is released for Windows only. On Linux, use Butler.
+### Check the repository key
+
+The project publishes a list of packages (a repository). Your system checks the signature on that list before installing updates. You need `curl` and `gpg` (GnuPG). Open a terminal in an empty folder and run:
+
+```sh
+curl -fsSLo butler-archive-keyring.asc https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc && gpg --show-keys --with-fingerprint butler-archive-keyring.asc
+```
+
+Look for one public key (`pub`). Compare its full code (fingerprint) with this one. Ignore spaces.
+
+```text
+C045 C2FA 7D6B AAA2 8231 5FF6 7A54 8B97 9CE6 BBB1
+```
+
+**Stop if the command fails, another key appears or the fingerprint differs.** Check the same fingerprint each time your package manager asks you to trust the Butler key.
+
+Stay in the same folder and follow the section for your system. The examples install both programs. Use these package names after the final `install`:
+
+- Butler only: `butler`
+- Alfred only: `alfred-butler`
+- Both: `butler alfred-butler`
+
+### Debian, Ubuntu and Mint (APT)
+
+After [checking the key](#check-the-repository-key), run the command below. APT uses this key only for the Butler repository. It then fetches the package list and installs the programs.
+
+```sh
+sudo install -Dm644 butler-archive-keyring.asc /etc/apt/keyrings/butler-archive-keyring.asc &&
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/butler-archive-keyring.asc] https://m-kalanithi-14.github.io/butler/repo/apt stable main' | sudo tee /etc/apt/sources.list.d/butler.list &&
+sudo apt update && sudo apt install butler alfred-butler
+```
+
+Go to [Update Linux packages](#update-linux-packages).
+
+### Fedora and openSUSE (RPM)
+
+After [checking the key](#check-the-repository-key), download and read the repository settings:
+
+```sh
+curl -fsSLo butler.repo https://m-kalanithi-14.github.io/butler/repo/butler.repo && cat butler.repo
+```
+
+Check that the file contains only these lines. `gpgcheck=1` checks each package and `repo_gpgcheck=1` checks the package list. Stop if the file differs.
+
+```text
+[butler]
+name=Butler and Alfred
+baseurl=https://m-kalanithi-14.github.io/butler/repo/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc
+```
+
+**Fedora (DNF):**
+
+```sh
+sudo rpm --import butler-archive-keyring.asc && sudo install -m644 butler.repo /etc/yum.repos.d/butler.repo && sudo dnf install butler alfred-butler
+```
+
+**openSUSE (Zypper):**
+
+```sh
+sudo rpm --import butler-archive-keyring.asc && sudo install -m644 butler.repo /etc/zypp/repos.d/butler.repo && sudo zypper refresh butler && sudo zypper install butler alfred-butler
+```
+
+### Update Linux packages
+
+Run `butler --version` to check Butler. Open Alfred from the applications menu. For a repository installation, `butler update --check` and `butler update` show how to get a newer version. Only the package manager replaces the installed files.
+
+For Butler, use the line for your system. For Alfred, replace the final `butler` with `alfred-butler`.
+
+- Debian, Ubuntu or Mint: `sudo apt update && sudo apt install --only-upgrade butler`
+- Fedora: `sudo dnf upgrade butler`
+- openSUSE: `sudo zypper refresh && sudo zypper update butler`
+
+### Remove Linux packages or the repository
+
+To remove the programs, use the command for your system. Leave out the name of any program you want to keep. Your projects, saved versions and settings stay.
+
+- Debian, Ubuntu or Mint: `sudo apt remove butler alfred-butler`
+- Fedora: `sudo dnf remove butler alfred-butler`
+- openSUSE: `sudo zypper remove butler alfred-butler`
+
+To stop getting updates from the repository, remove it separately. This leaves installed programs in place. On Fedora and openSUSE, RPM keeps the imported key.
+
+- Debian, Ubuntu or Mint: `sudo rm -f /etc/apt/sources.list.d/butler.list /etc/apt/keyrings/butler-archive-keyring.asc && sudo apt update`
+- Fedora: `sudo rm -f /etc/yum.repos.d/butler.repo`
+- openSUSE: `sudo zypper removerepo butler`
+
+### Packages and the portable window
+
+For a single download, choose the `.deb` for Debian, Ubuntu or Mint, or the `.rpm` for Fedora or openSUSE. In the download folder use `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm` or `sudo zypper install ./file.rpm`, replacing the example name with the file you chose. Repeat for the other program if needed. These files do not add an update repository. To update by hand, download a newer package and install it the same way. Use the [package removal commands](#remove-linux-packages-or-the-repository) above to uninstall.
+
+For Alfred alone, download the AppImage. For example, run `chmod +x Alfred_1.4.0_amd64.AppImage`, then `./Alfred_1.4.0_amd64.AppImage`. It needs glibc 2.35 or newer and FUSE 2 (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on Ubuntu 24.04).
+
+### Check a signature by hand
+
+Install `minisign` and compare the key below with the updater public key in a trusted copy of the source. Download the Butler tarball from the release page. Extract it to get the program and its `.sig` file:
+
+```sh
+file=butler-1.3.0-linux-x64
+tar -xzf "$file.tar.gz"
+base64 -d "$file.sig" > "$file.minisig"
+minisign -Vm "$file" -x "$file.minisig" -P RWSlaGlLjuE569p/WO5YnSK3vRMWlY5eOuhEK54v+xhR15AV15Vl6kYa
+```
+
+Stop if the check fails. To check another file, download it and its `.sig` from the same release. Set `file` to its name, for example `file=install.sh`, then run the `base64` and `minisign` commands.
 
 ## Uninstall
+
+On Linux, follow [Install for yourself](#install-for-yourself) or [Remove Linux packages or the repository](#remove-linux-packages-or-the-repository), depending on how you installed the programs.
 
 Open Windows Settings, **Apps**, **Installed apps**. Choose **Butler** or **Alfred**, then **Uninstall**. Your repositories and settings are not touched. The uninstaller of Butler takes it out of PATH first.
 
 ## Update
 
-You can update by hand or let the program help. You choose how much it does.
+If you installed from a Linux repository, [use your package manager](#update-linux-packages). For a personal installation, you can update by hand or let the program help. You choose how much it does.
 
 ### The four choices
 
@@ -239,6 +361,17 @@ Older versions do not all know this:
 | Butler 1.2.0 and later | `butler update` stops and names the right command. | Use that command. |
 | Alfred 1.2.0 to 1.3.1, from Scoop | **Download and install** installs a second Alfred. The copy from Scoop stays old. | Do not press the button. Run `scoop update`, then `scoop update alfred`. |
 | Alfred 1.2.0 to 1.3.1, from winget | Alfred does not see that winget installed it, and shows the button. | Run `winget upgrade MK.Alfred`, so that winget keeps the right version in its list. |
+
+Do you have a second Alfred already? In Windows, open **Settings**, then **Apps**, and uninstall the Alfred that stands there. If you are asked about deleting the application data, do not agree. Your projects stay. Then run `scoop update alfred`.
+
+Older versions do not all know this:
+
+| Version | What happens | What to do |
+| --- | --- | --- |
+| Butler 1.1.0 | `butler update` replaces the file. Scoop or winget still names the old version. | Run `scoop update`, then `scoop update butler`, or `winget upgrade MK.Butler`. |
+| Butler 1.2.0 | `butler update` stops and names the right command. | Use that command. |
+| Alfred 1.2.0 to 1.3.0, from Scoop | **Download and install** installs a second Alfred. The copy from Scoop stays old. | Do not press the button. Run `scoop update`, then `scoop update alfred`. |
+| Alfred 1.2.0 to 1.3.0, from winget | Alfred does not see that winget installed it, and shows the button. | Run `winget upgrade MK.Alfred`, so that winget keeps the right version in its list. |
 
 Do you have a second Alfred already? In Windows, open **Settings**, then **Apps**, and uninstall the Alfred that stands there. If you are asked about deleting the application data, do not agree. Your projects stay. Then run `scoop update alfred`.
 

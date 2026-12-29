@@ -116,11 +116,11 @@ A plain-text copy of a file, such as a PDF or a Word file, that Butler makes so 
 
 ## Pull
 
-To get the versions of others from a remote. Alfred has this button, but it is switched off. Butler has `butler pull`.
+To get the versions of others from a remote. Alfred has the button **Get (pull)**. Butler has `butler pull`.
 
 ## Push
 
-To send your versions to a remote. Alfred has this button, but it is switched off. Butler has `butler push`.
+To send your versions to a remote. Alfred has the button **Send (push)**. Butler has `butler push`.
 
 ## Recover
 

@@ -182,6 +182,14 @@ impl Autosaver {
         Some(p.repo)
     }
 
+    /// The folder the engine is set to run for now; `None` when it was stopped or never started.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let cur = self.cur.lock().unwrap_or_else(PoisonError::into_inner);
+        cur.as_ref()
+            .filter(|p| !p.stop.load(Ordering::Relaxed))
+            .map(|p| p.repo.clone())
+    }
+
     /// The status for `repo`; `off` when the engine runs for no folder or another one.
     pub fn status(&self, repo: &Path) -> Status {
         let cur = self.cur.lock().unwrap_or_else(PoisonError::into_inner);

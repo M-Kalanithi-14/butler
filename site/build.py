@@ -1,7 +1,7 @@
 """Build the Butler site into site/dist: the landing page, the versioned guide and the JSON schemas.
 Run from the repository root: python site/build.py   (needs: pip install markdown)
 
-The guide is built only from docs/releases/<slug>/ (frozen at each release, see docs/RELEASING.md).
+The guide is built only from docs/releases/<slug>/ (frozen at each release).
 /docs/ is the newest release; /docs/<slug>/ is every release, the newest included.
 The build stops with an error when a page or image is missing, a link or anchor is broken,
 releases.json disagrees with site/updates/*.json, warnings.json names an unknown version or lacks a field, a marker below is wrong, or text from the
@@ -135,7 +135,7 @@ __GH____THEME_BUTTON__
 </div>
 </div></header>
 """
-FOOT = """<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span><nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__file-types/">File types</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
+FOOT = """<footer><div class="wrap"><span>Butler __B__ and Alfred __A__ · MIT OR Apache-2.0 · &copy; 2026 MK</span>__NOTICES__<nav aria-label="Footer"><a href="__UP__">Home</a><a href="__UP__docs/">Guide</a><a href="__UP__file-types/">File types</a><a href="__UP__docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a>__GH____STAR__</nav></div></footer>
 <div class="sr" id="glive" role="status" aria-live="polite"></div>
 <script src="__UP__app.js" defer></script>
 <script src="__UP__guide.js" defer></script>
@@ -304,6 +304,10 @@ def check_warnings(data, known: dict) -> list:
 
 def load_warnings(data: dict) -> list:
     known = {p: {r[p] for r in data["releases"]} for p in PRODUCTS}
+    # A repair may be in the source tree before its release is published.
+    import tomllib
+    known['butler'].add(tomllib.loads((ROOT / 'Cargo.toml').read_text('utf-8'))['workspace']['package']['version'])
+    known['alfred'].add(json.loads((ROOT / 'crates/butler-gui/src-tauri/tauri.conf.json').read_bytes())['version'])
     return check_warnings(json.loads((RELEASES / "warnings.json").read_text(encoding="utf-8")), known)
 
 
@@ -350,7 +354,14 @@ def warn_box(rel: dict | None, latest: dict, w: dict, up: str) -> str:
         out.append("<p><strong>What to do for now:</strong></p><ol>" + "".join(f"<li>{code(x)}</li>" for x in w["fix"]) + "</ol>")
         if w["planned"]:
             out.append(f'<p>{e(w["planned"])}</p>')
-    out += [update_way(rel, latest, p, up) for p in prods if w["fixed_in"][p] is not None]
+    for p in prods:
+        fixed = w['fixed_in'][p]
+        if fixed is not None:
+            out.append(f'<p>Repaired in {p.title()} {e(fixed)}.</p>')
+            if vkey(latest[p]) >= vkey(fixed):
+                out.append(update_way(rel, latest, p, up))
+            else:
+                out.append('<p>This version is not published yet. ' + code(w['fix'][0]) + '</p>')
     return "".join(out) + "</div></details></div>"
 
 
@@ -362,7 +373,7 @@ def warn_block(rel: dict | None, latest: dict, ws: list, up: str, skip: tuple = 
 
 def landing_warnings(latest: dict, ws: list) -> str:
     """Warnings of the newest Butler and Alfred that have no repair yet, for the start page."""
-    open_ws = [w for w in ws if any(w["fixed_in"][p] is None for p in applies(latest, w))]
+    open_ws = [w for w in ws if applies(latest, w)]
     return warn_block(latest, latest, open_ws, "")
 
 
@@ -834,9 +845,21 @@ def toc_html(toc: list) -> tuple:
     )
 
 
+def notice_links(latest: dict) -> str:
+    notices = []
+    for name, first in (("Butler", (1, 3, 0)), ("Alfred", (1, 4, 0))):
+        product = name.lower()
+        if tuple(map(int, latest[product].split("."))) >= first:
+            tag = latest["tags"][product]
+            url = f"https://github.com/M-Kalanithi-14/butler/releases/download/{tag}/{name}-THIRD-PARTY.txt"
+            notices.append(f'<a href="{url}">{name} third-party licences</a>')
+    return " ".join(notices)
+
+
 def page_html(title: str, up: str, extra: str, inner: str, latest: dict, index_url: str) -> str:
     head = HEAD.replace("{title}", e(title)).replace("__EXTRA__", extra)
     foot = FOOT.replace("__B__", latest["butler"]).replace("__A__", latest["alfred"])
+    foot = foot.replace("__NOTICES__", notice_links(latest))
     return fill(head, up) + inner + SEARCH_DIALOG.replace("{index}", index_url) + fill(foot, up)
 
 
@@ -1354,7 +1377,7 @@ def check_landing(latest: dict) -> None:
     if latest.get("butler_setup"):
         name = f"Butler_{latest['butler']}_x64-setup.exe"
         if f'download/{latest["tags"]["butler"]}/{name}' not in text or not re.search(r'<code id="h3">[0-9a-f]{64}</code>', text):
-            fail(f"site/index.html has no download row with a SHA-256 for {name}; scripts/release.ps1 fills it in")
+            fail(f"site/index.html has no download row with a SHA-256 for {name}; the release script fills it in")
 
 
 # ---- install.ps1 (the one line for PowerShell) ---------------------------------------------
@@ -1378,7 +1401,7 @@ def install_script(rels: list) -> str | None:
         return None
     for k, v in got.items():
         if not re.fullmatch(r"\d+\.\d+\.\d+" if k in ("BV", "AV") else r"[0-9a-f]{64}", v):
-            fail(f"install.ps1: ${k} is neither a placeholder nor a proper value (scripts/release.ps1 fills it in)")
+            fail(f"install.ps1: ${k} is neither a placeholder nor a proper value (the release script fills it in)")
     rel = next((r for r in rels if r.get("butler_setup")), None)
     if rel is None:
         fail("install.ps1 is filled in, but no release in releases.json has butler_setup true")
@@ -1395,6 +1418,29 @@ def alfred_script(script: str) -> str:
     before, _, ending = script.rpartition(call)
     # If the script is cut off between the parentheses, PowerShell reports a syntax error and runs nothing.
     return before + "Install-Butler ($true)" + ending
+
+
+def linux_files(latest: dict) -> str:
+    rows = []
+    for product in PRODUCTS:
+        for name, sha in latest.get(product + '_linux', {}).items():
+            if not re.fullmatch(r'[A-Za-z0-9_.+-]+', name) or not re.fullmatch('[0-9a-f]{64}', sha):
+                fail('Invalid Linux filename or checksum in releases.json')
+            url = f'{GH}/releases/download/{latest["tags"][product]}/{name}'
+            rows.append(f'<div class="dl-row"><a class="dl-name" href="{url}">{name}</a>'
+                        + copy_row(f'linux-{len(rows)}', sha, 'SHA-256 of ' + name) + '</div>')
+    if not rows:
+        return ''
+    command = ''
+    if latest.get('butler_linux'):
+        script = f'{GH}/releases/download/{latest["tags"]["butler"]}/install.sh'
+        command = (
+            '<div class="oneline"><h3>Install Butler for your account</h3>'
+            f'<p>Download <a href="{script}">install.sh</a> and read it. '
+            'Then run this command in the download folder without <code>sudo</code>:</p>'
+            + copy_row('cmd-linux', 'sh install.sh', 'the Linux install command') + '</div>'
+        )
+    return command + '<div class="dl">' + ''.join(rows) + '</div>'
 
 
 def install_block(script: str | None) -> str:
@@ -1417,6 +1463,10 @@ def install_block(script: str | None) -> str:
 
 def selftest() -> None:
     """The build checks itself: redirect keeps the hash, tab anchors are listed, near-miss markers stop the build."""
+    assert not linux_files({}), 'no Linux links before the first release'
+    linux = linux_files({'tags': {'butler': 'v1.3.0'}, 'butler_linux': {'butler-1.3.0-linux-x64': 'a' * 64, 'install.sh': 'b' * 64}})
+    assert 'download/v1.3.0/butler-1.3.0-linux-x64' in linux and 'a' * 64 in linux and 'data-copy="cmd-linux"' in linux
+    assert 'download/v1.3.0/install.sh' in linux and 'sh install.sh' in re.sub('<[^>]+>', '', linux) and '| sh' not in linux
     assert "location.hash" in redirect_html("a.html", "b.html", "../"), "redirect page must copy the #section"
     page = extend(markdown.markdown("<!-- tabs -->\n\n<!-- tab: A -->\n\n## One\n\n<!-- tab: B -->\n\n## Two\n\n<!-- /tabs -->", extensions=["toc"]), Path("."))
     assert 'data-anchors="one"' in page and 'data-anchors="two"' in page, "tab panels must list their anchors"
@@ -1449,7 +1499,8 @@ def selftest() -> None:
     assert all(f'<strong>Warning: {t}</strong></summary>' in stack for t in "TU"), "titles stay visible in closed disclosures"
     assert 'href="../#download"' in stack and "Check now" not in stack, "an old Alfred gets the download link"
     assert '<ol><li>S</li></ol>' in stack and '<p>W</p>' in stack, "the problem and temporary steps stay in the card"
-    assert landing_warnings(old, [*ws, pending]) == warn_block(old, old, [pending], ""), "only unresolved warnings on the start page"
+    assert landing_warnings(old, [*ws, pending]) == warn_block(old, old, [*ws, pending], ""), "unpublished repairs must not hide warnings"
+    assert not landing_warnings(latest, ws), "published fixes clear the warning"
     assert "Check now" in update_way(latest, rel("1.1.0", "1.2.1"), "alfred", ""), "newer Alfred can check for updates"
     for mutate in (lambda w: w.pop("what"), lambda w: w.update(title=5), lambda w: w["affected"].update(alfred=["9.9.9"]),
                    lambda w: w["fixed_in"].update(alfred="1.1.0"), lambda w: w.update(fix=[]), lambda w: w["fixed_in"].update(butler="1.1.0"),
@@ -1539,6 +1590,10 @@ def selftest() -> None:
 
 
 def main() -> None:
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--repo', type=Path, help='repo directory from the pages-repo branch')
+    args = parser.parse_args()
     selftest()
     data = load_releases()
     rels = data["releases"]
@@ -1564,6 +1619,17 @@ def main() -> None:
         if "index.html" not in pages[r["slug"]]:
             fail(f"page index.md is missing from release {r['slug']}")
     check_landing(latest)
+    if latest.get('butler_linux'):
+        import hashlib
+        pins = latest['butler_linux']
+        shell = (ROOT / 'install.sh').read_bytes()
+        entry = json.loads((SITE / 'updates/butler.json').read_bytes())['platforms']['linux-x64']
+        version = latest['butler']
+        sha = pins.get(f'butler-{version}-linux-x64')
+        if (not sha or entry['version'] != version or entry['sha256'] != sha or
+                hashlib.sha256(shell).hexdigest() != pins.get('install.sh') or
+                re.findall(rb"(?m)^    (?:BV|BSHA)='([^']+)'$", shell) != [version.encode(), sha.encode()]):
+            fail('install.sh, Linux downloads and Butler update manifest disagree')
     check_file_types()
     script = install_script(rels)
 
@@ -1571,7 +1637,18 @@ def main() -> None:
     for child in OUT.iterdir():  # clear the contents, not the folder: a shell may hold it open
         shutil.rmtree(child) if child.is_dir() else child.unlink()
     (OUT / "docs").mkdir()
-    (OUT / "index.html").write_text((SITE / "index.html").read_text(encoding="utf-8").replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()).replace("<!-- install-line -->", install_block(script)), encoding="utf-8")
+    landing = (SITE / "index.html").read_text(encoding="utf-8")
+    files = linux_files(latest)
+    landing = landing.replace('<!-- linux-files -->', files)
+    linux_guide = (
+        ' Linux downloads are not published yet. When available, download <code>install.sh</code>, '
+        'read it, then run <code>sh install.sh</code>. '
+        f'See <a href="{GH}/blob/main/docs/guide/install.md#install-on-linux">Install on Linux</a>.'
+    )
+    if files:
+        linux_guide = ' See <a href="docs/install.html#install-on-linux">Linux installation and signature checks</a>.'
+    landing = landing.replace('<!-- linux-guide -->', linux_guide)
+    (OUT / "index.html").write_text(landing.replace("<!-- notices -->", notice_links(latest)).replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()).replace("<!-- install-line -->", install_block(script)), encoding="utf-8")
     for f in ("style.css", "guide.css", "letter.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "letter.js", "reviews.json", "file-types.svg"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
@@ -1603,6 +1680,17 @@ def main() -> None:
     check_no_archived(archived)
     check_readme(archived)
     n = check_links()
+    if args.repo is not None:
+        required = ('butler-archive-keyring.asc', 'butler.repo', 'apt/dists/stable/InRelease',
+                    'apt/dists/stable/Release.gpg', 'rpm/repodata/repomd.xml', 'rpm/repodata/repomd.xml.asc')
+        if args.repo.is_symlink() or any(p.is_symlink() for p in args.repo.rglob('*')):
+            fail('Package repository contains a symbolic link')
+        for name in required:
+            if not (args.repo / name).is_file():
+                fail(f'Incomplete package repository: missing {name}')
+        shutil.copytree(args.repo, OUT / 'repo')
+    if sum(p.stat().st_size for p in OUT.rglob('*') if p.is_file()) > 900_000_000:
+        fail('Pages site exceeds 900 MB')
     print("built", sum(1 for _ in OUT.rglob("*") if _.is_file()), "files in", OUT, f"({n} local links checked)")
 
 

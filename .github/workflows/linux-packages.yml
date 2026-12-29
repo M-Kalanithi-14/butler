@@ -1,0 +1,210 @@
+# SPEC-007 T-8: manual tests or the release workflow. No secret, no write access.
+# The tools below are used only here, with a fixed version; they are no dependency of the programs.
+# Actions are fixed by the SHA of the commit; the comment gives the version.
+name: linux-packages
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+env:
+  CARGO_DEB: 3.8.0
+  CARGO_GENERATE_RPM: 0.21.1
+  TAURI_CLI: 2.13.1 # the same version as the tauri crate in crates/butler-gui/src-tauri/Cargo.lock
+  OLD_BUTLER: 0.0.1 # lower than any release: tests update and going back
+  OLD_ALFRED: 0.0.1
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  # Does a package of a distribution own our names or files? The job fails when it does.
+  names:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    continue-on-error: ${{ matrix.allow_fail == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04" }
+          - { image: "ubuntu:24.04" }
+          - { image: "debian:12" }
+          - { image: "debian:13" }
+          - { image: "fedora:45" }
+          - { image: "opensuse/leap:16.0" }
+          - { image: "opensuse/tumbleweed" }
+          - { image: "opensuse/leap:15.6", allow_fail: true } # end of life: allowed to fail
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { sparse-checkout: .github/smoke }
+      - run: sh .github/smoke/pull.sh "${{ matrix.image }}"
+      - run: docker run --rm -v "$PWD/.github/smoke:/smoke:ro" "${{ matrix.image }}" sh /smoke/names.sh
+
+  butler:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: github.ref_type != 'tag'
+        with:
+          cache-on-failure: true
+      - run: sh .github/smoke/retry.sh sudo apt-get install -y -q musl-tools
+      - uses: ./.github/actions/notices
+        with: { product: Butler }
+      - name: Tools
+        run: |
+          cargo install --locked cargo-deb --version "=$CARGO_DEB"
+          cargo install --locked cargo-generate-rpm --version "=$CARGO_GENERATE_RPM"
+      - name: Build
+        run: |
+          export CC_x86_64_unknown_linux_musl=musl-gcc
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo build --locked --release --target x86_64-unknown-linux-musl -p butler-cli
+          B=target/x86_64-unknown-linux-musl/release/butler
+          strip $B
+          ls -l "$B"
+          grep -qE "not a dynamic|statically linked" <<< "$(ldd "$B" 2>&1)" # static: the package needs no library
+      - name: Packages
+        run: |
+          BV=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "butler-cli") | .version')
+          echo "Butler $BV"
+          T=x86_64-unknown-linux-musl
+          mkdir -p out/new out/old
+          cp Butler-THIRD-PARTY.txt out/new/
+          cp Butler-THIRD-PARTY.txt out/old/
+          sh .github/smoke/changelog.sh butler "$BV-1" crates/butler-cli/packaging/changelog
+          cargo deb -p butler-cli --target $T --no-build -o out/new/
+          cargo generate-rpm -p crates/butler-cli --target $T --auto-req disabled --target-dir "$PWD/target" -o out/new/
+          sh .github/smoke/changelog.sh butler "$OLD_BUTLER" crates/butler-cli/packaging/changelog
+          cargo deb -p butler-cli --target $T --no-build --deb-version "$OLD_BUTLER" -o out/old/
+          # the rpm tool takes the number from Cargo.toml, so the old one is cut from a changed copy of it
+          sed -i "s/^version = \"$BV\"/version = \"$OLD_BUTLER\"/; s/\(butler-[a-z]* = { version = \)\"$BV\"/\1\"$OLD_BUTLER\"/" Cargo.toml crates/*/Cargo.toml
+          cargo generate-rpm -p crates/butler-cli --target $T --auto-req disabled --target-dir "$PWD/target" -o out/old/
+          # cargo-deb 3.8.0 writes an empty Depends even when $auto finds no libraries.
+          for deb in out/{new,old}/*.deb; do
+            dir=$(mktemp -d)
+            trap 'rm -rf "$dir"' EXIT
+            dpkg-deb -R "$deb" "$dir/pkg"
+            sed -i '/^Depends:[[:space:]]*$/d' "$dir/pkg/DEBIAN/control"
+            dpkg-deb --root-owner-group -b "$dir/pkg" "$deb"
+            rm -rf "$dir"
+            trap - EXIT
+            control=$(dpkg-deb -I "$deb" control)
+            if grep -q '^Depends:' <<< "$control"; then
+              echo "Unexpected dependency for static Butler: $deb" >&2
+              exit 1
+            fi
+          done
+          ls -l out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: butler-new, path: out/new, retention-days: 3 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: butler-old, path: out/old, retention-days: 3 }
+
+  alfred:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: github.ref_type != 'tag'
+        with:
+          workspaces: crates/butler-gui/src-tauri
+          cache-on-failure: true
+      - run: sh .github/smoke/retry.sh sudo apt-get update -q
+      - run: sh .github/smoke/retry.sh sudo apt-get install -y -q libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf rpm
+      - run: cargo install --locked tauri-cli --version "=$TAURI_CLI"
+      - uses: ./.github/actions/notices
+        with: { product: Alfred }
+      - name: Build and bundle
+        working-directory: crates/butler-gui/src-tauri
+        run: |
+          AV=$(jq -r .version tauri.conf.json)
+          echo "Alfred $AV"
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          export CARGO_PROFILE_RELEASE_STRIP=true
+          # the files that go into the package must have mode 0644, whatever the umask of the machine is
+          chmod 0644 Alfred-THIRD-PARTY.txt ../../../LICENSE-MIT ../../../LICENSE-APACHE packaging/copyright packaging/alfred.desktop
+          mkdir -p ../../../out/new ../../../out/old
+          cp Alfred-THIRD-PARTY.txt ../../../out/new/
+          cp Alfred-THIRD-PARTY.txt ../../../out/old/
+          sh ../../../.github/smoke/changelog.sh alfred-butler "$AV" packaging/changelog
+          cargo tauri build --ci --bundles deb,rpm --config tauri.linux-packages.conf.json
+          cp target/release/bundle/deb/*"_${AV}_"*.deb target/release/bundle/rpm/*"-${AV}-"*.rpm ../../../out/new/
+          sh ../../../.github/smoke/changelog.sh alfred-butler "$OLD_ALFRED" packaging/changelog
+          cargo tauri build --ci --bundles deb,rpm --config tauri.linux-packages.conf.json --config "{\"version\":\"$OLD_ALFRED\"}"
+          cp target/release/bundle/deb/*"_${OLD_ALFRED}_"*.deb target/release/bundle/rpm/*"-${OLD_ALFRED}-"*.rpm ../../../out/old/
+          for deb in ../../../out/{new,old}/*.deb; do
+            depends=$(dpkg-deb -f "$deb" Depends)
+            # libgtk-3-0 and libwebkit2gtk-4.1-0 come from the Tauri bundler's automatic dependencies, not from tauri.linux-packages.conf.json; this check catches a bundler change.
+            for dep in libgtk-3-0 libwebkit2gtk-4.1-0; do
+              if ! grep -qwF "$dep" <<< "$depends"; then
+                echo "Missing $dep in $deb Depends" >&2
+                exit 1
+              fi
+            done
+          done
+          for rpm in ../../../out/{new,old}/*.rpm; do
+            requires=$(rpm -qp --requires "$rpm")
+            for dep in libgtk-3 libwebkit2gtk; do
+              if ! grep -qF "$dep" <<< "$requires"; then
+                echo "Missing $dep in $rpm Requires" >&2
+                exit 1
+              fi
+            done
+          done
+          ls -l ../../../out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: alfred-new, path: out/new, retention-days: 3 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: alfred-old, path: out/old, retention-days: 3 }
+
+  # Clean containers: install as the guide will show, use as a normal user, update, go back, remove.
+  test:
+    needs: [butler, alfred]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.allow_fail == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-22.04, image: "ubuntu:22.04" }
+          - { name: ubuntu-24.04, image: "ubuntu:24.04" }
+          - { name: debian-12, image: "debian:12" }
+          - { name: debian-13, image: "debian:13" }
+          - { name: fedora-45, image: "fedora:45" }
+          - { name: opensuse-leap-16, image: "opensuse/leap:16.0" }
+          - { name: opensuse-tumbleweed, image: "opensuse/tumbleweed" }
+          - { name: opensuse-leap-15, image: "opensuse/leap:15.6", allow_fail: true } # end of life: allowed to fail
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { sparse-checkout: .github/smoke }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { path: pkgs }
+      - run: ls -lR pkgs
+      - run: mkdir shots
+      - run: sh .github/smoke/pull.sh "${{ matrix.image }}"
+      - run: docker run --rm -e ID="${{ matrix.name }}" -v "$PWD/.github/smoke:/smoke:ro" -v "$PWD/pkgs:/pkgs:ro" -v "$PWD/shots:/shots" "${{ matrix.image }}" sh /smoke/test.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: "shot-${{ matrix.name }}", path: shots, retention-days: 3 }
+
+  lint:
+    needs: [butler, alfred]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { sparse-checkout: .github/smoke }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { path: pkgs }
+      - run: sh .github/smoke/pull.sh debian:13
+      - run: sh .github/smoke/pull.sh fedora:45
+      - name: lintian (Debian 13) and rpmlint (Fedora 45); the findings are only shown
+        run: |
+          docker run --rm -v "$PWD/pkgs:/pkgs:ro" debian:13 sh -c 'apt-get update -qq && apt-get install -y -qq lintian desktop-file-utils >/dev/null && lintian --no-tag-display-limit /pkgs/butler-new/*.deb /pkgs/alfred-new/*.deb; echo "lintian exit $?"' || true
+          docker run --rm -v "$PWD/pkgs:/pkgs:ro" fedora:45 sh -c 'dnf install -y -q rpmlint >/dev/null && rpmlint /pkgs/butler-new/*.rpm /pkgs/alfred-new/*.rpm; echo "rpmlint exit $?"' || true

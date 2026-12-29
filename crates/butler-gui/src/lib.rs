@@ -3,6 +3,8 @@
 use butler_core::{DiffOpts, Left, Repo, SearchOpts};
 use butler_types::{Error, StopState, Verdict};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 pub mod engine;
@@ -18,6 +20,9 @@ fn s<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
 fn need<'a>(a: &'a Value, k: &str) -> Result<&'a str, String> {
     s(a, k).ok_or_else(|| format!("missing '{k}' in the request"))
 }
+
+/// Most ignored paths the rules page lists (the rest is counted).
+const IGNORED_SHOWN: usize = 500;
 
 /// Most versions one `graph` request may ask for.
 pub const GRAPH_MAX_LIMIT: u64 = 10_000;
@@ -52,9 +57,26 @@ pub fn update_dir() -> Result<PathBuf, String> {
     butler_core::update_dir("alfred").map_err(err)
 }
 
-/// "Scoop" or "winget" with the command, when a package manager placed this program (it is only told the news).
+/// Upgrade command for a package-owned Alfred (Linux, Scoop or winget).
+/// Some("") means the package manager is unknown: show only the download page.
 pub fn managed_by_package_manager(exe: &Path) -> Option<String> {
-    butler_core::update_managed_by(exe, "alfred").map(|(_, cmd)| cmd)
+    butler_core::update_managed_by(exe, "alfred")
+        .map(|(_, cmd)| cmd)
+        .or_else(|| linux_package_command(exe))
+}
+
+fn linux_package_command(exe: &Path) -> Option<String> {
+    use butler_core::PackageOwner::*;
+    Some(match butler_core::package_owner(exe)? {
+        Dpkg => "sudo apt install ./<the downloaded .deb file>".into(),
+        Rpm => {
+            let suse = std::fs::read_to_string("/etc/os-release")
+                .is_ok_and(|t| t.to_lowercase().contains("suse"));
+            let tool = if suse { "zypper" } else { "dnf" };
+            format!("sudo {tool} install ./<the downloaded .rpm file>")
+        }
+        Unknown => "install the downloaded package file with your system's package manager".into(),
+    })
 }
 
 /// The mode of the update choices now.
@@ -63,6 +85,36 @@ pub fn update_mode() -> butler_core::UpdateMode {
         .ok()
         .flatten();
     butler_core::update_mode(auto.as_deref())
+}
+
+fn update_settings(mode: &str, owner: Option<(&str, String)>) -> Value {
+    let page = match &owner {
+        Some(("apt" | "dnf" | "zypper" | "rpm", _)) => {
+            Some("https://github.com/M-Kalanithi-14/butler/releases")
+        }
+        _ => None,
+    };
+    json!({"mode": mode, "managed": owner.map(|(_, cmd)| cmd), "download_page": page})
+}
+
+#[test]
+fn update_settings_distinguish_linux_windows_and_standalone() {
+    for (who, cmd, linux) in [
+        ("apt", "sudo apt update", true),
+        ("dnf", "sudo dnf upgrade alfred-butler", true),
+        ("zypper", "sudo zypper refresh", true),
+        ("rpm", "", true),
+        ("Scoop", "scoop update alfred", false),
+        ("winget", "winget upgrade MK.Alfred", false),
+    ] {
+        let settings = update_settings("notify", Some((who, cmd.into())));
+        assert_eq!(settings["managed"], cmd);
+        assert_eq!(settings["download_page"].is_string(), linux);
+    }
+    assert_eq!(
+        update_settings("off", None),
+        json!({"mode":"off", "managed":null, "download_page":null})
+    );
 }
 
 fn val<T: serde::Serialize>(t: &T) -> Out {
@@ -278,6 +330,437 @@ fn autosave_state(r: &Repo) -> Out {
     }))
 }
 
+// ---- SPEC-011 FR-8, FR-9: Project care (check, free disk space, exports) -----------------------------------------
+
+/// Bytes of a folder and everything in it (links are not followed); what cannot be read counts as 0.
+fn dir_bytes(p: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_bytes(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The text key that says why free disk space is not possible now; `None` when it is.
+fn care_gc_block(r: &Repo) -> Result<Option<&'static str>, String> {
+    if r.is_clinical().map_err(err)? {
+        return Ok(Some("care.gc.clinical"));
+    }
+    if r.merge_commits().map_err(err)?.is_some() {
+        return Ok(Some("care.gc.merge"));
+    }
+    if r.store.list_refs("refs").is_err() {
+        return Ok(Some("care.gc.refs"));
+    }
+    Ok(None)
+}
+
+/// Stops Alfred's autosave for the folder while a long step runs, and starts it again when the step ends.
+struct AutosavePause(Option<PathBuf>);
+
+impl AutosavePause {
+    fn new(root: &Path) -> Self {
+        if engine::ALFRED.status(root).state == "off" {
+            return Self(None);
+        }
+        Self(engine::ALFRED.stop_and_wait(std::time::Duration::from_secs(5)))
+    }
+}
+
+impl Drop for AutosavePause {
+    fn drop(&mut self) {
+        let Some(p) = self.0.take() else { return };
+        // the person opened another project meanwhile (its engine runs now), or switched autosave off: start nothing
+        if engine::ALFRED.folder().is_some() {
+            return;
+        }
+        let on = Repo::open(&p)
+            .ok()
+            .and_then(|r| autosave_flags(&r).ok())
+            .is_some_and(|(on, clinical)| on && !clinical);
+        if on {
+            autosave_resume(&p);
+        }
+    }
+}
+
+/// The folder an export goes to: new or empty, outside the project. Returns the path and whether it exists.
+fn export_dest(r: &Repo, a: &Value) -> Result<(PathBuf, bool), String> {
+    let to = absolute(need(a, "to")?)?;
+    if to
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(message_for(a, "care.dest_dots"));
+    }
+    // a folder that does not exist yet is judged by its nearest folder that does (links resolved)
+    let (mut base, mut tail) = (to.to_path_buf(), vec![]);
+    while !base.exists() {
+        let Some(n) = base.file_name().map(|n| n.to_os_string()) else {
+            break;
+        };
+        tail.push(n);
+        if !base.pop() {
+            break;
+        }
+    }
+    let mut p = plain(&base);
+    p.extend(tail.iter().rev());
+    if strip_root(&plain(&r.root), &p).is_some() {
+        return Err(message_for(a, "care.dest_inside"));
+    }
+    let existed = p.exists();
+    if existed && !p.is_dir() {
+        return Err(message_for(a, "care.dest_file"));
+    }
+    if existed
+        && std::fs::read_dir(&p)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+    {
+        return Err(message_for(a, "care.dest_full"));
+    }
+    Ok((p, existed))
+}
+
+/// Only the exclusive stage may be removed recursively. Once a name is published,
+/// another program may already have replaced it or added files underneath it.
+fn staged_copy(
+    dest: &Path,
+    existed: bool,
+    a: &Value,
+    export: bool,
+    write: impl FnOnce(&Path) -> Out,
+) -> Out {
+    use std::fs;
+    use std::hash::{BuildHasher, RandomState};
+
+    let (full, left) = if export {
+        ("care.dest_full", "care.export.left")
+    } else {
+        ("sync.copy.notempty", "sync.copy.left")
+    };
+    let leftover = |p: &Path| message_for(a, left).replace("{folder}", &p.display().to_string());
+    let base = if existed {
+        dest
+    } else {
+        dest.parent().ok_or_else(|| message_for(a, full))?
+    };
+    let mut parents = Vec::new();
+    let result = (|| {
+        if !existed {
+            let mut missing = Vec::new();
+            for p in base.ancestors() {
+                if p.try_exists().map_err(err)? {
+                    break;
+                }
+                missing.push(p);
+            }
+            for p in missing.into_iter().rev() {
+                match fs::create_dir(p) {
+                    Ok(()) => parents.push(p),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && p.is_dir() => (),
+                    Err(e) => return Err(err(e)),
+                }
+            }
+        }
+        if existed && fs::read_dir(dest).map_err(err)?.next().is_some() {
+            return Err(message_for(a, full));
+        }
+        let id = RandomState::new().hash_one(dest);
+        let stage = base.join(format!(".alfred-copy-{id:016x}"));
+        let builder = &mut fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+        builder.create(&stage).map_err(err)?;
+        let mut published = false;
+        let result = (|| {
+            let mut value = write(&stage)?;
+            if !existed {
+                move_new(&stage, dest).map_err(err)?;
+                return Ok(value);
+            }
+            for child in fs::read_dir(dest).map_err(err)? {
+                if child.map_err(err)?.path() != stage {
+                    return Err(message_for(a, full));
+                }
+            }
+            let mut names = fs::read_dir(&stage)
+                .map_err(err)?
+                .map(|entry| entry.map(|e| e.file_name()))
+                .collect::<std::io::Result<Vec<_>>>()
+                .map_err(err)?;
+            // Publish a project store last, so it cannot be opened half way through.
+            names.sort_by_key(|n| n == butler_core::DIR || n == ".git");
+            for name in names {
+                move_new(&stage.join(&name), &dest.join(&name)).map_err(err)?;
+                published = true;
+            }
+            if fs::remove_dir(&stage).is_err() {
+                if let Some(Value::Array(warnings)) = value.get_mut("warnings") {
+                    warnings.push(Value::String(leftover(&stage)));
+                }
+            }
+            Ok(value)
+        })();
+        result.map_err(|mut text| {
+            let left_stage = match fs::remove_dir_all(&stage) {
+                Ok(()) => false,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(_) => true,
+            };
+            if left_stage || published {
+                text = format!("{text} {}", leftover(if existed { dest } else { &stage }));
+            } else if export {
+                text = format!("{text} {}", message_for(a, "care.export.undone"));
+            }
+            text
+        })
+    })();
+    if result.is_err() {
+        for p in parents.into_iter().rev() {
+            let _ = fs::remove_dir(p); // never remove a nonempty folder
+        }
+    }
+    result
+}
+
+/// What Project care needs to know to grey its entries: the clinical profile, a merge, the store.
+fn care_state(r: &Repo) -> Out {
+    Ok(json!({
+        "clinical": r.is_clinical().map_err(err)?,
+        "gc_block": care_gc_block(r)?.map(message),
+        "size": dir_bytes(&r.root.join(butler_core::DIR)),
+        "root": r.root.display().to_string(),
+    }))
+}
+
+// Bind a question to the project and the exact data shown, including changes beyond the first ten names.
+fn question_stamp(r: &Repo, details: impl serde::Serialize) -> Result<String, String> {
+    let bytes = serde_json::to_vec(&(&r.root, details)).map_err(err)?;
+    Ok(Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+// The engine opens or creates the lock folder. Never recreate a disconnected drive just to list or release locks.
+fn lock_folder(r: &Repo, a: &Value) -> Result<Option<String>, String> {
+    let all = r.remotes().map_err(err)?;
+    let Some((name, path)) = all
+        .get_key_value("origin")
+        .or_else(|| all.first_key_value())
+    else {
+        return Ok(None);
+    };
+    shared_here(r, name, a)?;
+    Ok(Some(path.clone()))
+}
+
+fn lock_list(r: &Repo, a: &Value) -> Out {
+    let folder = match lock_folder(r, a) {
+        Ok(folder) => folder,
+        Err(hint) => return Ok(json!({"locks": [], "hint": hint, "missing": true})),
+    };
+    let device = r.me().device;
+    let mut rows = vec![];
+    for lock in r.locks().map_err(|e| sync_err(a, e))? {
+        let mut row = val(&lock)?;
+        row["mine"] = json!(lock.owner.device == device);
+        row["stamp"] = json!(question_stamp(r, (&folder, &device, &lock))?);
+        rows.push(row);
+    }
+    let hint = folder.is_none().then(|| message_for(a, "locks.local"));
+    Ok(json!({"locks": rows, "hint": hint, "missing": false}))
+}
+
+fn release_lock(r: &Repo, a: &Value) -> Out {
+    let path = need(a, "path")?;
+    let force = a["force"] == true;
+    let folder = lock_folder(r, a)?;
+    // The ordinary file menu never forces. A list entry must still be the same lock on the same drive.
+    if force || a.get("stamp").is_some() {
+        let device = r.me().device;
+        let changed = || message_for(a, "locks.changed");
+        let lock = r
+            .locks()
+            .map_err(|e| sync_err(a, e))?
+            .into_iter()
+            .find(|l| l.path == path)
+            .ok_or_else(changed)?;
+        let mine = lock.owner.device == device;
+        if force == mine
+            || a["stamp"] != question_stamp(r, (&folder, &device, &lock))?
+            || folder != lock_folder(r, a)?
+        {
+            return Err(changed());
+        }
+    }
+    r.unlock(path, force).map_err(err)?;
+    Ok(json!({}))
+}
+
+// No document previews needed here. Comparing from nothing includes files unchanged since the parent.
+const RESTORE_DIFF: DiffOpts = DiffOpts {
+    max_changes: 0,
+    show_recalc: false,
+    previews: false,
+};
+
+fn saved_paths(r: &Repo, rev: &str) -> Result<BTreeSet<String>, String> {
+    let (reg, _) = r.registry().map_err(err)?;
+    Ok(
+        r.diff_from(&reg, Left::Nothing, Some(rev), &[], &RESTORE_DIFF)
+            .map_err(err)?
+            .into_iter()
+            .map(|f| f.path)
+            .collect(),
+    )
+}
+
+fn restore_folders(r: &Repo, a: &Value) -> Out {
+    let mut dirs = BTreeSet::new();
+    for path in saved_paths(r, need(a, "rev")?)? {
+        for (i, _) in path.match_indices('/') {
+            dirs.insert(path[..i].to_string());
+        }
+    }
+    val(&dirs)
+}
+
+fn copy_saved(r: &Repo, a: &Value) -> Out {
+    let id = r.resolve(need(a, "rev")?).map_err(err)?.to_hex();
+    let path = need(a, "path")?.to_string();
+    let (to, existed) = export_dest(r, a)?;
+    let _pause = AutosavePause::new(&r.root);
+    staged_copy(&to, existed, a, true, |stage| {
+        let (done, warnings) = r
+            .restore(&[path], Some(&id), Some(stage), false)
+            .map_err(err)?;
+        Ok(json!({"restored": done, "warnings": warnings, "to": to}))
+    })
+}
+
+// A name missing in an exact diff may still be overwritten: restore also matches other letter cases.
+// Ask the engine about ignored names too, including folders that the walk did not enter. Refuse ambiguity.
+fn check_missing(
+    r: &Repo,
+    a: &Value,
+    missing: &[String],
+    mut present: BTreeSet<String>,
+) -> Result<(), String> {
+    let st = r.status(true).map_err(err)?;
+    for p in st.deleted {
+        present.remove(&p);
+    }
+    for rename in st.renamed {
+        present.remove(&rename.from);
+        present.insert(rename.to);
+    }
+    present.extend(st.added);
+    present.extend(st.modified);
+    present.extend(st.ignored);
+    let folded: BTreeSet<_> = present
+        .iter()
+        .map(|p| p.trim_end_matches('/').to_lowercase())
+        .collect();
+    for path in missing {
+        let p = path.to_lowercase();
+        let sub = format!("{p}/");
+        if folded.contains(&p)
+            || p.match_indices('/').any(|(i, _)| folded.contains(&p[..i]))
+            || folded
+                .range(sub.clone()..)
+                .next()
+                .is_some_and(|x| x.starts_with(&sub))
+        {
+            return Err(message_for(a, "restore.uncertain").replace("{path}", path));
+        }
+    }
+    Ok(())
+}
+
+struct RestorePreview {
+    rev: String,
+    paths: [String; 1],
+    unsaved: Vec<String>,
+    stamp: String,
+}
+
+fn restore_preview(r: &Repo, a: &Value) -> Result<RestorePreview, String> {
+    let rev = r.resolve(need(a, "rev")?).map_err(err)?.to_hex();
+    let paths = [need(a, "path")?.to_string()];
+    // On Unix restore can prefer a literal backslash, while diff always treats it as a separator.
+    if cfg!(unix) && paths[0].contains('\\') {
+        return Err(message_for(a, "restore.uncertain").replace("{path}", &paths[0]));
+    }
+    let head = r.head_commit().map_err(err)?.map(|h| h.to_hex());
+    let (reg, _) = r.registry().map_err(err)?;
+    // Explicit revisions compare bytes, including ignored files tracked in the chosen version.
+    let compare = |id: &str| {
+        r.diff(&reg, Some(id), None, &paths, &RESTORE_DIFF)
+            .map_err(err)
+    };
+    let changes = compare(&rev)?;
+    let missing: Vec<_> = changes
+        .iter()
+        .filter(|f| f.status == "deleted")
+        .map(|f| f.path.clone())
+        .collect();
+    let mut clean = BTreeSet::new();
+    if let Some(id) = head.as_deref().filter(|id| *id != rev) {
+        clean = saved_paths(r, id)?;
+        for f in compare(id)? {
+            clean.remove(&f.path);
+        }
+    }
+    if !missing.is_empty() {
+        check_missing(r, a, &missing, clean.clone())?;
+    }
+    // "added" exists only in the working folder and stays there. "deleted" is absent, so nothing is lost.
+    let mut unsaved = vec![];
+    let mut hashes = vec![];
+    for f in changes {
+        if matches!(f.status, "added" | "deleted") || clean.contains(&f.path) {
+            continue;
+        }
+        let hash = f
+            .changeset
+            .new
+            .filter(|h| h.bytes().any(|b| b != b'0'))
+            .ok_or_else(|| message_for(a, "restore.uncertain").replace("{path}", &f.path))?;
+        unsaved.push(f.path);
+        hashes.push(hash);
+    }
+    let branch = r.head_ref().map_err(err)?;
+    let stamp = question_stamp(r, (&rev, &paths, branch, head, &unsaved, hashes))?;
+    Ok(RestorePreview {
+        rev,
+        paths,
+        unsaved,
+        stamp,
+    })
+}
+
+fn replace_saved(r: &Repo, a: &Value) -> Out {
+    let _pause = AutosavePause::new(&r.root);
+    // Recheck after the question. As with the CLI, another program can still edit during the restore.
+    let p = restore_preview(r, a)?;
+    if a["stamp"] != p.stamp {
+        return Err(message_for(a, "restore.changed"));
+    }
+    let (done, warnings) = r
+        .restore(&p.paths, Some(&p.rev), None, !p.unsaved.is_empty())
+        .map_err(err)?;
+    Ok(json!({"restored": done, "warnings": warnings}))
+}
+
 /// The page of changes for Alfred's views (autosaves and versions): no "Butler diff" heading, the "+0 -0 ~1 >0" marks
 /// as words, and every fixed text of the page in the language of the window.
 fn plain_diff(html: &str, files: &[butler_core::FileDiff], lang: &str) -> String {
@@ -442,6 +925,178 @@ fn err<E: std::error::Error + 'static>(e: E) -> String {
     }
 }
 
+/// The answer of Get. Only the error of a merge with conflicts, in a folder that is really in the merge, leads to the
+/// merge screen; a damaged pack or a refusal shows its own words.
+fn pull_outcome(a: &Value, conflicts: bool, res: Result<butler_core::PullResult, Error>) -> Out {
+    match res {
+        Ok(p) => {
+            let mut v = val(&p)?;
+            v["conflicts"] = json!(conflicts);
+            Ok(v)
+        }
+        Err(Error::Conflict(_)) if conflicts => {
+            Ok(json!({"conflicts": true, "tips_brought": 1, "warnings": []}))
+        }
+        Err(e) => Err(sync_err(a, e)),
+    }
+}
+
+/// The path with links, `\\?\` and letter case resolved as far as it exists; the rest of a folder that is not there yet is added.
+fn real_path(p: &Path) -> PathBuf {
+    let mut rest = vec![];
+    let mut cur = p;
+    while let Some(parent) = cur.parent() {
+        if let Ok(c) = std::fs::canonicalize(cur) {
+            return rest.iter().rev().fold(c, |a, n| a.join(n));
+        }
+        rest.extend(cur.file_name());
+        cur = parent;
+    }
+    p.to_path_buf()
+}
+
+/// The shared folder `name` of the project is there (a drive that is not connected is said so; Send never makes it again).
+fn shared_here(r: &Repo, name: &str, a: &Value) -> Result<(), String> {
+    let list = r.remotes().map_err(err)?;
+    let path = list
+        .get(name)
+        .ok_or_else(|| message_for(a, "sync.err.unknown"))?;
+    if Path::new(path).is_dir() {
+        return Ok(());
+    }
+    Err(message_for(a, "sync.err.gone").replace("{detail}", path))
+}
+
+/// The words of a refusal of Send, Get or Copy, in the language of the window. What the engine says about a path it
+/// refuses goes after them: the window never says "nothing was changed" without the engine saying it too.
+fn sync_err(a: &Value, e: Error) -> String {
+    let say = |k: &str, d: &str| message_for(a, k).replace("{detail}", d);
+    let text = e.to_string();
+    match &e {
+        Error::Io { source, path, .. } => {
+            let full = matches!(source.raw_os_error(), Some(112 | 39))
+                || (!cfg!(windows) && source.raw_os_error() == Some(28));
+            match source.kind() {
+                _ if full => say("sync.err.full", path),
+                std::io::ErrorKind::NotFound => say("sync.err.gone", path),
+                std::io::ErrorKind::PermissionDenied => say("sync.err.denied", path),
+                _ => text,
+            }
+        }
+        Error::RepoLocked(_) => say("sync.err.busy", ""),
+        Error::Integrity(_) => say("sync.err.damaged", &text),
+        Error::Policy(_) => say("sync.err.refused", &text),
+        Error::User(m)
+            if m.contains("has files but is not a Butler remote")
+                || m.contains("is not a Butler remote") =>
+        {
+            say("sync.err.notshared", "")
+        }
+        Error::User(m) if m.contains("merge is in progress") => say("sync.err.merging", ""),
+        Error::User(m) if m.contains("uncommitted changes") => say("sync.err.unsaved", ""),
+        Error::User(m)
+            if m.contains("Butler never writes")
+                || m.contains("a different file is already here") =>
+        {
+            say("sync.err.refused", &text)
+        }
+        _ => err(e),
+    }
+}
+
+/// A check followed by `fs::rename` could replace a file that arrived between the two.
+#[cfg(windows)]
+fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileW(from: *const u16, to: *const u16) -> i32;
+    }
+    let wide = |p: &Path| -> std::io::Result<Vec<u16>> {
+        let path = std::path::absolute(p)?;
+        let bytes: Vec<_> = path.as_os_str().encode_wide().collect();
+        let mut out = Vec::new();
+        if bytes.len() >= 260 {
+            match path.components().next().and_then(|c| match c {
+                std::path::Component::Prefix(p) => Some(p.kind()),
+                _ => None,
+            }) {
+                Some(std::path::Prefix::Disk(_)) => out.extend(r"\\?\".encode_utf16()),
+                Some(std::path::Prefix::UNC(..)) => {
+                    out.extend(r"\\?\UNC\".encode_utf16());
+                    out.extend_from_slice(&bytes[2..]);
+                    out.push(0);
+                    return Ok(out);
+                }
+                _ => {} // already verbatim
+            }
+        }
+        out.extend(bytes);
+        out.push(0);
+        Ok(out)
+    };
+    let (from, to) = (wide(from)?, wide(to)?);
+    // SAFETY: both NUL-terminated buffers remain live for this call. MoveFileW never replaces.
+    if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::{c_char, CString};
+    use std::os::unix::ffi::OsStrExt;
+    unsafe extern "C" {
+        #[cfg_attr(target_os = "macos", link_name = "renameatx_np")]
+        fn renameat2(fd: i32, from: *const c_char, fd2: i32, to: *const c_char, flags: u32) -> i32;
+    }
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // AT_FDCWD and RENAME_NOREPLACE (RENAME_EXCL on macOS).
+    #[cfg(target_os = "linux")]
+    let (cwd, exclusive) = (-100, 1);
+    #[cfg(target_os = "macos")]
+    let (cwd, exclusive) = (-2, 4);
+    // SAFETY: both C strings live through the call; no replacement, even for empty directories.
+    if unsafe { renameat2(cwd, from.as_ptr(), cwd, to.as_ptr(), exclusive) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn move_new(_from: &Path, _to: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Copy a shared folder into a new project folder (`butler clone`). The target is new or empty; if the copy breaks in the
+/// middle, what it made is removed, so no half project stays (or the answer says what is left).
+fn clone_shared(a: &Value) -> Out {
+    use std::fs;
+
+    let folder = plain(absolute(need(a, "folder")?)?);
+    let dest = plain(absolute(need(a, "dest")?)?);
+    let existed = dest.try_exists().map_err(err)?;
+    if existed && (!dest.is_dir() || fs::read_dir(&dest).map_err(err)?.next().is_some()) {
+        return Err(message_for(a, "sync.copy.notempty"));
+    }
+    let (rf, rd) = (real_path(&folder), real_path(&dest));
+    if rd.starts_with(&rf) || rf.starts_with(&rd) {
+        return Err(message_for(a, "sync.copy.inside"));
+    }
+    staged_copy(&dest, existed, a, false, |stage| {
+        let (_, p, mut warnings) = Repo::clone_from(&folder, stage).map_err(|e| sync_err(a, e))?;
+        if let Some(warning) = butler_core::cloud_warning(stage) {
+            warnings.retain(|w| w != &warning);
+        }
+        if let Some(warning) = butler_core::cloud_warning(&dest) {
+            warnings.insert(0, warning);
+        }
+        Ok(json!({"root": dest, "tips_brought": p.tips_brought, "warnings": warnings}))
+    })
+}
+
 /// The clinical refusals of the core name command-line options; the window says it in its own words.
 fn commit_err(e: Error) -> String {
     if let Error::Policy(t) = &e {
@@ -478,6 +1133,8 @@ pub const READS: &[&str] = &[
     "history",
     "show",
     "diff",
+    "restore_folders",
+    "restore_preview",
     "locks",
     "reviews",
     "search",
@@ -494,14 +1151,19 @@ pub const READS: &[&str] = &[
     "autosave_preview",
     "unfinished",
     "gc_dry_run",
+    "care_state",
+    "care_fsck",
     "version",
     "branches",
+    "branch_loss",
     "config_get",
+    "ignore_get",
     "update_mode",
     "shell_status",
     "unchecked_phi",
     "amend_files",
     "i18n",
+    "remote_list",
 ];
 /// The requests that write or change state.
 pub const WRITES: &[&str] = &[
@@ -509,10 +1171,15 @@ pub const WRITES: &[&str] = &[
     "open",
     "commit",
     "restore",
+    "restore_copy",
+    "restore_replace",
     "lock",
     "unlock",
     "push",
     "pull",
+    "remote_add",
+    "remote_remove",
+    "clone",
     "review",
     "revert",
     "pick",
@@ -532,11 +1199,21 @@ pub const WRITES: &[&str] = &[
     "autosave_save_version",
     "autosave_drop",
     "branch_create",
+    "branch_rename",
+    "branch_delete",
+    "name_version",
+    "name_delete",
     "switch",
     "merge",
     "config_set",
+    "ignore_add",
+    "ignore_set",
     "shell_install",
     "shell_uninstall",
+    "care_gc_trial",
+    "care_gc_run",
+    "care_export_git",
+    "care_export_crate",
 ];
 
 /// True unless the request is known to only read.
@@ -568,6 +1245,39 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             v["clean"] = json!(st.is_clean());
             v["warnings"] = json!(r.pdf_setting_warning().map_err(err)?.as_slice());
             Ok(v)
+        }
+        // SPEC-011 FR-1: the rules of `.butlerignore`; the engine checks every text before it writes it.
+        "ignore_get" => {
+            let r = open(args)?;
+            let mut v = val(&r.ignore_text().map_err(err)?)?;
+            // a rules file that cannot be read makes `status` fail: the page still shows the text to repair it
+            match r.status(true) {
+                Ok(st) => {
+                    v["ignored_more"] = json!(st.ignored.len().saturating_sub(IGNORED_SHOWN));
+                    v["ignored"] = json!(st
+                        .ignored
+                        .into_iter()
+                        .take(IGNORED_SHOWN)
+                        .collect::<Vec<_>>());
+                }
+                Err(e) => {
+                    v["ignored"] = json!([]);
+                    v["ignored_error"] = json!(err(e));
+                }
+            }
+            Ok(v)
+        }
+        "ignore_add" => val(&open(args)?
+            .ignore_add(need(args, "kind")?, need(args, "path")?)
+            .map_err(err)?),
+        "ignore_set" => {
+            open(args)?
+                .ignore_set_text(
+                    args.get("text").and_then(Value::as_str).unwrap_or(""),
+                    args.get("stamp").and_then(Value::as_str).unwrap_or(""),
+                )
+                .map_err(err)?;
+            Ok(json!({"done": true}))
         }
         "unchecked_phi" => {
             let r = open(args)?;
@@ -714,6 +1424,11 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             let (rev, path) = (need(args, "rev")?, need(args, "path")?);
             let id = r.resolve(rev).map_err(err)?.to_hex();
             let (done, warn, to) = if s(args, "mode") == Some("replace") {
+                // The file menu's question only covers one saved file. The engine also accepts
+                // folders here, but they need the preview and renewed consent of restore_replace.
+                if !saved_paths(&r, &id)?.contains(path) {
+                    return Err(message_for(args, "restore.changed"));
+                }
                 let (d, w) = r
                     .restore(&[path.to_string()], Some(&id), None, true)
                     .map_err(err)?;
@@ -727,18 +1442,103 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             };
             Ok(json!({"restored": done, "warnings": warn, "to": to}))
         }
-        "locks" => val(&open(args)?.locks().map_err(err)?),
-        "lock" => val(&open(args)?
-            .lock(need(args, "path")?, s(args, "note").unwrap_or(""))
-            .map_err(err)?),
-        "unlock" => {
-            open(args)?
-                .unlock(need(args, "path")?, false)
-                .map_err(err)?;
-            Ok(json!({}))
+        "restore_folders" => restore_folders(&open(args)?, args),
+        "restore_copy" => copy_saved(&open(args)?, args),
+        "restore_preview" => {
+            let p = restore_preview(&open(args)?, args)?;
+            Ok(json!({"rev": p.rev, "unsaved": p.unsaved, "stamp": p.stamp}))
         }
-        "push" => val(&open(args)?.push(s(args, "remote"), None).map_err(err)?),
-        "pull" => val(&open(args)?.pull(s(args, "remote")).map_err(err)?),
+        "restore_replace" => replace_saved(&open(args)?, args),
+        "locks" => lock_list(&open(args)?, args),
+        "lock" => {
+            let r = open(args)?;
+            lock_folder(&r, args)?;
+            val(&r
+                .lock(need(args, "path")?, s(args, "note").unwrap_or(""))
+                .map_err(err)?)
+        }
+        "unlock" => release_lock(&open(args)?, args),
+        // SPEC-011 FR-4, FR-5: shared folders (the engine's remotes), Send (push), Get (pull), Copy (clone)
+        "remote_list" => {
+            let list = open(args)?.remotes().map_err(err)?;
+            Ok(json!(list
+                .into_iter()
+                .map(|(name, path)| json!({"name": name, "here": Path::new(&path).is_dir(), "path": path}))
+                .collect::<Vec<_>>()))
+        }
+        "remote_add" => {
+            let r = open(args)?;
+            let folder = absolute(need(args, "path")?)?;
+            let have = r.remotes().map_err(err)?;
+            let same = |p: &str| {
+                plain(Path::new(p)).to_string_lossy().to_lowercase()
+                    == plain(folder).to_string_lossy().to_lowercase()
+            };
+            if have.values().any(|p| same(p)) {
+                return Err(message_for(args, "sync.err.twice"));
+            }
+            let base: String = folder
+                .file_name()
+                .map(|n| {
+                    n.to_string_lossy()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                        .collect()
+                })
+                .filter(|n: &String| !n.is_empty())
+                .unwrap_or_else(|| "shared".into());
+            let name = (1..)
+                .map(|i| {
+                    if i == 1 {
+                        base.clone()
+                    } else {
+                        format!("{base}-{i}")
+                    }
+                })
+                .find(|n| !have.contains_key(n))
+                .unwrap_or(base);
+            r.remote_add(&name, folder).map_err(|e| match &e {
+                Error::User(m) if m.contains("this project or a folder inside it") => {
+                    message_for(args, "sync.err.insideself")
+                }
+                Error::User(m) if m.contains("folder of a Butler project") => {
+                    message_for(args, "sync.err.isproject")
+                }
+                _ => sync_err(args, e),
+            })?;
+            // the clinical profile: a cloud folder may not be the place for patient data (the same warning as `butler remote add`)
+            let warning = if r.is_clinical().map_err(err)? {
+                butler_core::cloud_warning(folder)
+            } else {
+                None
+            };
+            Ok(json!({"name": name, "warning": warning}))
+        }
+        "remote_remove" => {
+            open(args)?
+                .remote_remove(need(args, "name")?)
+                .map_err(err)?;
+            Ok(json!({"done": true}))
+        }
+        "push" => {
+            let r = open(args)?;
+            let name = need(args, "remote")?;
+            shared_here(&r, name, args)?;
+            let p = r.push(Some(name), None).map_err(|e| sync_err(args, e))?;
+            let mut v = val(&p)?;
+            v["newer"] = json!(r.remote_newer(Some(name)).unwrap_or(false));
+            Ok(v)
+        }
+        "pull" => {
+            let r = open(args)?;
+            let name = need(args, "remote")?;
+            shared_here(&r, name, args)?;
+            let res = r.pull(Some(name));
+            // a merge that stops on conflicts leaves the folder in the merge: the window goes on to the merge screen
+            let conflicts = r.status(false).is_ok_and(|st| !st.conflicted.is_empty());
+            pull_outcome(args, conflicts, res)
+        }
+        "clone" => clone_shared(args),
         "reviews" => {
             let r = open(args)?;
             let target = match s(args, "rev") {
@@ -1026,6 +1826,74 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             .map_err(err)?),
         "autosave_drop" => val(&open(args)?.autosave_drop(need(args, "id")?).map_err(err)?),
         "gc_dry_run" => val(&open(args)?.gc(true).map_err(err)?),
+        // SPEC-011 FR-8: the check changes nothing; free disk space is always a trial first, and never in the clinical
+        // profile, in a merge, or when the list of branches and names cannot be read.
+        "care_state" => care_state(&open(args)?),
+        "care_fsck" => {
+            let full = args["full"].as_bool().unwrap_or(false);
+            let (n, problems) = open(args)?.fsck(full).map_err(err)?;
+            Ok(json!({"checked": n, "problems": problems, "full": full}))
+        }
+        "care_gc_trial" => {
+            let r = open(args)?;
+            if let Some(k) = care_gc_block(&r)? {
+                return Err(message(k));
+            }
+            let size = dir_bytes(&r.root.join(butler_core::DIR));
+            let mut v = val(&r.gc(true).map_err(err)?)?;
+            v["size"] = json!(size);
+            Ok(v)
+        }
+        // `agreed`: the numbers of the trial the person said yes to. Under the pause the trial is made again; if a number
+        // is larger now, nothing is changed and the new trial comes back for a new question.
+        "care_gc_run" => {
+            let r = open(args)?;
+            if let Some(k) = care_gc_block(&r)? {
+                return Err(message(k));
+            }
+            let want = |k: &str| {
+                args["agreed"][k]
+                    .as_u64()
+                    .ok_or_else(|| format!("missing 'agreed.{k}' in the request"))
+            };
+            let agreed = [want("packed")?, want("dup")?, want("dead")?, want("ar")?];
+            let _pause = AutosavePause::new(&r.root);
+            let before = dir_bytes(&r.root.join(butler_core::DIR));
+            let result = r.gc_confirmed(agreed).map_err(err)?;
+            let mut v = val(&result)?;
+            if result.dry_run {
+                v["size"] = json!(before);
+                return Ok(json!({"changed": true, "trial": v}));
+            }
+            v["before"] = json!(before);
+            v["after"] = json!(dir_bytes(&r.root.join(butler_core::DIR)));
+            Ok(v)
+        }
+        // SPEC-011 FR-9: into a new or empty folder outside the project; a break leaves nothing half-made.
+        "care_export_git" => {
+            let r = open(args)?;
+            let (to, existed) = export_dest(&r, args)?;
+            let _pause = AutosavePause::new(&r.root);
+            let th = match r.config_get("export.lfs_threshold").map_err(err)? {
+                Some(v) => v.parse().unwrap_or(butler_core::LFS_THRESHOLD),
+                None => butler_core::LFS_THRESHOLD,
+            };
+            staged_copy(&to, existed, args, true, |stage| {
+                let mut v = val(&r.export_git(stage, th).map_err(err)?)?;
+                v["to"] = json!(to.display().to_string());
+                Ok(v)
+            })
+        }
+        "care_export_crate" => {
+            let r = open(args)?;
+            let rev = need(args, "rev")?;
+            let (to, existed) = export_dest(&r, args)?;
+            let _pause = AutosavePause::new(&r.root);
+            staged_copy(&to, existed, args, true, |stage| {
+                let n = r.export_rocrate(rev, stage).map_err(err)?;
+                Ok(json!({"files": n, "to": to.display().to_string()}))
+            })
+        }
         "version" => Ok(json!({"version": env!("CARGO_PKG_VERSION")})),
         "branches" => val(&open(args)?.branches().map_err(err)?),
         "branch_create" => {
@@ -1034,6 +1902,42 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
                 .create_branch(need(args, "name")?, s(args, "rev"))
                 .map_err(err)?;
             Ok(json!({"id": id.to_hex()}))
+        }
+        // SPEC-011 FR-3: the engine counts what a deletion would hide, and deletes only the tip that was asked about.
+        "branch_loss" => val(&open(args)?.branch_loss(need(args, "name")?).map_err(err)?),
+        "branch_delete" => {
+            let lost = args["lost"]
+                .as_u64()
+                .ok_or("missing 'lost' in the request")?;
+            open(args)?
+                .delete_branch_asked(need(args, "name")?, need(args, "tip")?, lost as usize)
+                .map_err(err)?;
+            Ok(json!({"done": true}))
+        }
+        "branch_rename" => {
+            open(args)?
+                .rename_branch(need(args, "old")?, need(args, "name")?)
+                .map_err(err)?;
+            Ok(json!({"done": true}))
+        }
+        // SPEC-011 FR-2: a name for a version. `kind` is "milestone" or "tag"; a tag with a message is annotated.
+        "name_version" => {
+            let r = open(args)?;
+            let (name, rev) = (need(args, "name")?, s(args, "rev"));
+            let msg = s(args, "message").filter(|m| !m.trim().is_empty());
+            let id = match need(args, "kind")? {
+                "milestone" => r.milestone(name, rev, Some(msg.unwrap_or(""))),
+                "tag" => r.tag(name, rev, msg),
+                k => return Err(format!("unknown kind '{k}'")),
+            }
+            .map_err(err)?;
+            Ok(json!({"id": id.to_hex()}))
+        }
+        "name_delete" => {
+            open(args)?
+                .delete_tag(need(args, "name")?, need(args, "kind")? == "milestone")
+                .map_err(err)?;
+            Ok(json!({"done": true}))
         }
         // Changes in the working folder come along only when `carry` is true.
         "switch" => {
@@ -1066,7 +1970,12 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
         }
         // What Alfred does about a new release; one rule for the settings page and the shell (`update.mode`, else the
         // old `update.auto_check`).
-        "update_mode" => Ok(json!({"mode": update_mode().as_str()})),
+        "update_mode" => {
+            let owner = std::env::current_exe()
+                .ok()
+                .and_then(|exe| butler_core::update_managed_by(&exe, "alfred"));
+            Ok(update_settings(update_mode().as_str(), owner))
+        }
         // `global` or no `repo`: the user config file, no repository entry in the audit log.
         "config_set" => {
             let (key, value) = (need(args, "key")?, need(args, "value")?);
@@ -1098,5 +2007,195 @@ fn dispatch(cmd: &str, args: &Value) -> Out {
             Ok(json!({}))
         }
         x => Err(format!("unknown request '{x}'")),
+    }
+}
+
+#[cfg(test)]
+mod sync_words {
+    use super::*;
+
+    /// A path that Butler refuses is told in plain words, with what the engine says and that nothing of the project changed.
+    #[test]
+    fn a_refused_path_is_told_in_plain_words() {
+        let a = json!({"lang": "en"});
+        for e in [
+            Error::Policy("'.git/x' is a name that Butler never writes".into()),
+            Error::User("d/file: d is a link, and Butler never writes, reads or removes anything through a link".into()),
+        ] {
+            let t = sync_err(&a, e);
+            assert!(t.contains("No file of your project was changed") && t.contains("trust"), "{t}");
+        }
+        // a damaged pack is not "merge needed", even in a folder that is in a merge
+        let damaged = pull_outcome(&a, true, Err(Error::Integrity("pack x".into()))).unwrap_err();
+        assert!(damaged.contains("damaged"), "{damaged}");
+        let joined = pull_outcome(&a, true, Err(Error::Conflict("a.txt".into()))).unwrap();
+        assert_eq!(joined["conflicts"], true);
+        let t = sync_err(&a, Error::Integrity("pack x".into()));
+        assert!(t.contains("damaged") && t.contains("pack x"), "{t}");
+        let t = sync_err(&a, Error::RepoLocked("watch".into()));
+        assert!(t.contains("Another step"), "{t}");
+        let io = |k| Error::io("E:\\drive", std::io::Error::from(k));
+        assert!(sync_err(&a, io(std::io::ErrorKind::NotFound)).contains("connect the drive"));
+        assert!(sync_err(&a, io(std::io::ErrorKind::PermissionDenied)).contains("not allowed"));
+    }
+}
+
+#[cfg(test)]
+mod care_tests {
+    use super::*;
+
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn export_collision_does_not_overwrite_a_new_arrival() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = tempfile::tempdir().unwrap();
+        std::env::set_var("BUTLER_USER_CONFIG", t.path().join("u.toml"));
+        for existed in [true, false] {
+            let dest = t.path().join(existed.to_string());
+            if existed {
+                std::fs::create_dir(&dest).unwrap();
+            }
+            let write = |stage: &Path| -> Out {
+                std::fs::create_dir_all(&dest).unwrap();
+                std::fs::write(dest.join("same"), "keep").unwrap();
+                std::fs::write(stage.join("same"), "ours").unwrap();
+                Ok(json!({}))
+            };
+            let result = staged_copy(&dest, existed, &json!({}), true, write);
+            assert_eq!(std::fs::read_to_string(dest.join("same")).unwrap(), "keep");
+            assert!(result.is_err());
+            assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+            assert_eq!(
+                std::fs::read_dir(t.path()).unwrap().count(),
+                if existed { 1 } else { 2 }
+            );
+        }
+    }
+
+    #[test]
+    fn failed_export_keeps_concurrent_additions() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = tempfile::tempdir().unwrap();
+        std::env::set_var("BUTLER_USER_CONFIG", t.path().join("u.toml"));
+        for existed in [true, false] {
+            let dest = t.path().join(existed.to_string());
+            if existed {
+                std::fs::create_dir(&dest).unwrap();
+            }
+            let theirs = dest.join("other/note.txt");
+            let fail = |stage: &Path| -> Out {
+                std::fs::create_dir_all(stage).unwrap();
+                std::fs::write(stage.join("partial"), "ours").unwrap();
+                std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+                std::fs::write(&theirs, "keep").unwrap();
+                Err("disk full".into())
+            };
+            let result = staged_copy(&dest, existed, &json!({}), true, fail);
+            assert!(result.unwrap_err().contains("disk full"));
+            assert_eq!(
+                std::fs::read_to_string(&theirs).as_deref().ok(),
+                Some("keep")
+            );
+            assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn an_undone_export_removes_only_what_the_export_made() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = tempfile::tempdir().unwrap();
+        std::env::set_var("BUTLER_USER_CONFIG", t.path().join("u.toml"));
+        // A break after writing into the stage removes the stage and the parents the export made.
+        let half = t.path().join("made/half");
+        let m = staged_copy(&half, false, &json!({}), true, |stage| {
+            std::fs::write(stage.join("part"), "ours").unwrap();
+            Err("git failed".into())
+        })
+        .unwrap_err();
+        assert!(!half.exists() && !t.path().join("made").exists());
+        assert!(
+            m.contains("did not finish") && m.contains("removed the unfinished copy"),
+            "{m}"
+        );
+        // An empty folder that was there stays, is empty again, and no stage is left in it.
+        let e = t.path().join("e");
+        std::fs::create_dir(&e).unwrap();
+        let m2 = staged_copy(&e, true, &json!({}), true, |stage| {
+            std::fs::write(stage.join("part"), "ours").unwrap();
+            Err("boom".into())
+        })
+        .unwrap_err();
+        assert!(e.is_dir() && std::fs::read_dir(&e).unwrap().next().is_none());
+        assert!(m2.contains("did not finish"), "{m2}");
+        // A folder that is not empty belongs to another program: it is refused before any write.
+        let o = t.path().join("o");
+        std::fs::create_dir(&o).unwrap();
+        std::fs::write(o.join("theirs.txt"), "mine").unwrap();
+        let mut ran = false;
+        let m3 = staged_copy(&o, true, &json!({}), true, |_stage| {
+            ran = true;
+            Ok(json!({}))
+        })
+        .unwrap_err();
+        assert!(!ran);
+        assert!(o.join("theirs.txt").is_file());
+        assert!(
+            m3.contains("not empty") && !m3.contains("did not finish"),
+            "{m3}"
+        );
+        // A successful export into an empty folder publishes its files and leaves no stage behind.
+        let ok = t.path().join("ok");
+        std::fs::create_dir(&ok).unwrap();
+        staged_copy(&ok, true, &json!({}), true, |stage| {
+            std::fs::write(stage.join("a.txt"), "ours").unwrap();
+            Ok(json!({}))
+        })
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(ok.join("a.txt")).unwrap(), "ours");
+        assert_eq!(std::fs::read_dir(&ok).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn autosave_comes_back_only_when_it_should() {
+        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = tempfile::tempdir().unwrap();
+        std::env::set_var("BUTLER_USER_CONFIG", t.path().join("u.toml"));
+        let mk = |n: &str| {
+            let d = t.path().join(n);
+            std::fs::create_dir(&d).unwrap();
+            Repo::init(&d).unwrap();
+            d
+        };
+        let (a, b) = (mk("a"), mk("b"));
+        let ra = Repo::open(&a).unwrap();
+        let (quiet, poll) = (
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_millis(100),
+        );
+        let wait = std::time::Duration::from_secs(5);
+        // switched off while the step ran: it stays off
+        ra.config_set("core.autosave", "true", false).unwrap();
+        engine::ALFRED.start(&a, quiet, poll);
+        {
+            let _p = AutosavePause::new(&a);
+            assert!(engine::ALFRED.folder().is_none());
+            ra.config_set("core.autosave", "false", false).unwrap();
+        }
+        assert!(engine::ALFRED.folder().is_none());
+        // another project was opened meanwhile: its engine is not replaced
+        ra.config_set("core.autosave", "true", false).unwrap();
+        engine::ALFRED.start(&a, quiet, poll);
+        {
+            let _p = AutosavePause::new(&a);
+            engine::ALFRED.start(&b, quiet, poll);
+        }
+        assert_eq!(engine::ALFRED.folder().map(|p| plain(&p)), Some(plain(&b)));
+        engine::ALFRED.stop_and_wait(wait);
+        // nothing changed meanwhile: it runs again
+        engine::ALFRED.start(&a, quiet, poll);
+        drop(AutosavePause::new(&a));
+        assert_eq!(engine::ALFRED.folder().map(|p| plain(&p)), Some(plain(&a)));
+        engine::ALFRED.stop_and_wait(wait);
     }
 }

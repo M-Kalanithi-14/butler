@@ -1,5 +1,4 @@
 //! Check for a newer Butler and replace this exe with it (SPEC-003 FR-4, FR-5, FR-7).
-//! The manifest format and the signed text are described in docs/RELEASING.md ("CLI manifest").
 use base64::{engine::general_purpose::STANDARD, Engine};
 use butler_core::UpdateMode;
 use butler_types::Error;
@@ -10,6 +9,9 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[path = "install_alfred.rs"]
+pub mod install_alfred;
 
 /// Project update key (minisign, as Tauri prints it). Same key as Alfred's `plugins.updater.pubkey`.
 const PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVCMzlFMThFNEI2OTY4QTUKUldTbGFHbExqdUU1NjlwL1dPNVluU0szdlJNV2xZNWVPdWhFSzU0dit4aFIxNUFWMTVWbDZrWWEK";
@@ -34,16 +36,47 @@ struct Manifest {
 }
 
 impl Manifest {
-    /// The exact text that `manifest_signature` signs: "butler\n<version>\n<sha256>\n".
+    /// The exact text that `manifest_signature` signs: "<product>\n<version>\n<sha256>\n". The product is
+    /// "butler" on Windows and "butler-linux-x64" on Linux, so a signature of one system never fits another.
     fn signed_text(&self) -> String {
-        format!("butler\n{}\n{}\n", self.version, self.sha256)
+        format!("{}\n{}\n{}\n", product(), self.version, self.sha256)
     }
 
     /// The manifest as it was read, to keep beside a downloaded file; `load_manifest` checks it again when it is used.
     fn to_json(&self) -> String {
-        json!({"version": self.version, "url": self.url, "sha256": self.sha256,
-               "signature": self.signature, "manifest_signature": self.manifest_signature})
+        wrap_entry(
+            json!({"version": self.version, "url": self.url, "sha256": self.sha256,
+               "signature": self.signature, "manifest_signature": self.manifest_signature}),
+        )
         .to_string()
+    }
+}
+
+/// Where this system's entry sits in the manifest: `None` = at the top (Windows, as Butler 1.0.0 to 1.2.0 read
+/// it; they ignore every other field), else (key under "platforms", signed product name). An unknown system is an error.
+fn entry_key() -> Result<Option<(&'static str, &'static str)>, Error> {
+    if cfg!(windows) {
+        Ok(None)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Ok(Some(("linux-x64", "butler-linux-x64")))
+    } else {
+        Err(Error::User(format!(
+            "there is no Butler update for this system ({}-{}); nothing was changed",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )))
+    }
+}
+
+fn product() -> &'static str {
+    entry_key().ok().flatten().map_or("butler", |k| k.1)
+}
+
+/// An entry in the place where `load_manifest` looks for it on this system.
+fn wrap_entry(entry: Value) -> Value {
+    match entry_key() {
+        Ok(Some((k, _))) => json!({"platforms": {k: entry}}),
+        _ => entry,
     }
 }
 
@@ -86,21 +119,29 @@ fn require_https(url: &str) -> Result<(), Error> {
 
 fn get(url: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, Error> {
     require_https(url)?;
+    let response = connect(url, timeout)
+        .map_err(|e| Error::User(format!("cannot reach {url}: {e}; check the connection")))?;
+    read_download(response, limit)
+        .map_err(|e| Error::User(format!("download failed, try again: {e}")))
+}
+
+fn connect(url: &str, timeout: Duration) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     // https_only also covers redirects, so an https -> http redirect is refused.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(30)))
         .https_only(!cfg!(feature = "test-hooks"))
         .build()
         .into();
-    let mut resp = agent
-        .get(url)
-        .call()
-        .map_err(|e| Error::User(format!("cannot reach {url}: {e}; check the connection")))?;
-    resp.body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|e| Error::User(format!("download failed: {e}")))
+    agent.get(url).call()
+}
+
+fn read_download(
+    mut response: ureq::http::Response<ureq::Body>,
+    limit: u64,
+) -> Result<Vec<u8>, ureq::Error> {
+    response.body_mut().with_config().limit(limit).read_to_vec()
 }
 
 fn decode_signature(b64: &str) -> Result<Signature, Error> {
@@ -116,8 +157,20 @@ fn decode_signature(b64: &str) -> Result<Signature, Error> {
 fn load_manifest(bytes: &[u8], pk: &PublicKey) -> Result<Manifest, Error> {
     let v: Value = serde_json::from_slice(bytes)
         .map_err(|e| Error::User(format!("bad update manifest: {e}")))?;
+    let key = entry_key()?;
+    let entry = match key {
+        None => &v,
+        Some((k, _)) => &v["platforms"][k],
+    };
+    if key.is_some() && !entry.is_object() {
+        return Err(Error::User(format!(
+            "the update manifest has no Butler for this system ({}) yet, so there is nothing to update to; nothing was changed",
+            key.map_or("", |k| k.0)
+        )));
+    }
     let field = |k: &str| {
-        v[k].as_str()
+        entry[k]
+            .as_str()
             .map(str::to_string)
             .ok_or_else(|| Error::User(format!("update manifest has no '{k}'")))
     };
@@ -178,9 +231,11 @@ fn unique_name(prefix: &str) -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("{prefix}{}-{nanos}.exe", std::process::id())
+    format!("{prefix}{}-{nanos}{EXT}", std::process::id())
 }
 
+/// Ending of the names of staged, backup and kept files: `.exe` only on Windows.
+const EXT: &str = if cfg!(windows) { ".exe" } else { ".bin" };
 const STAGED: &str = ".butler-update-";
 const BACKUP: &str = ".butler-backup-";
 
@@ -191,18 +246,37 @@ fn stage(exe: &Path, prefix: &str, bytes: &[u8]) -> Result<(PathBuf, std::fs::Fi
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(true).create_new(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o755); // the backup must be startable
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o700); // create private first; mode is fixed up by `like()`
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1); // FILE_SHARE_READ
-    let mut f = o
-        .open(&path)
-        .map_err(|e| Error::User(format!("cannot create {}: {e}", path.display())))?;
+    let mut f = o.open(&path).map_err(|e| {
+        Error::User(format!(
+            "cannot create {}: {e}{}",
+            path.display(),
+            space_hint(&e)
+        ))
+    })?;
     if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
         drop(f);
         let _ = std::fs::remove_file(&path);
-        return Err(Error::User(format!("cannot write {}: {e}", path.display())));
+        return Err(Error::User(format!(
+            "cannot write {}: {e}{}",
+            path.display(),
+            space_hint(&e)
+        )));
     }
     Ok((path, f))
+}
+
+/// Disk full (ENOSPC on Linux): say what to do. Nothing else is changed then, because the staged file is removed.
+fn space_hint(e: &std::io::Error) -> &'static str {
+    match (cfg!(unix), e.raw_os_error()) {
+        (true, Some(28)) => {
+            ". The disk is full: free some space in that folder, then run `butler update` again"
+        }
+        (true, Some(30)) => ". The disk is read-only: Butler cannot update itself there; use a copy on a disk that can be written (the install script puts it in ~/.local/bin)",
+        _ => "",
+    }
 }
 
 fn read_all(f: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
@@ -263,6 +337,29 @@ fn replace_once(staged: &Path, exe: &Path, attempt: usize) -> std::io::Result<()
         std::fs::rename(exe, exe.with_file_name(unique_name(".butler-moved-")))?;
         return Err(std::io::Error::from_raw_os_error(5));
     }
+    swap_in(staged, exe)
+}
+
+/// Linux and other Unix: the new file gets the mode (and, where allowed, the owner) of the old one, then one
+/// rename in the same folder puts it in place. A running butler keeps its old file open, so this works while
+/// butler runs; `exe` is the real file (not a link in PATH), so a link that points to it stays a link.
+#[cfg(unix)]
+fn swap_in(staged: &Path, exe: &Path) -> std::io::Result<()> {
+    like(staged, &std::fs::metadata(exe)?)?;
+    std::fs::rename(staged, exe)
+}
+
+/// `staged` gets the owner and then the mode of the file described by `md`, never with setuid or setgid.
+#[cfg(unix)]
+fn like(staged: &Path, md: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // Owner first (a chown can clear mode bits); it fails for a user who is not the owner: then the file stays theirs.
+    let _ = std::os::unix::fs::chown(staged, Some(md.uid()), Some(md.gid()));
+    std::fs::set_permissions(staged, std::fs::Permissions::from_mode(md.mode() & 0o1777))
+}
+
+#[cfg(not(unix))]
+fn swap_in(staged: &Path, _exe: &Path) -> std::io::Result<()> {
     self_replace::self_replace(staged)
 }
 
@@ -283,7 +380,7 @@ fn sweep(exe: &Path) {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age >= SWEEP_AGE);
         if (n.starts_with(STAGED) || n.starts_with(BACKUP))
-            && n.ends_with(".exe")
+            && n.ends_with(EXT)
             && !n.contains(&mine)
             && old
         {
@@ -397,8 +494,31 @@ impl Drop for UpdateLock {
     }
 }
 
-/// Scoop and winget keep their own record of what is installed, so a program they placed is updated by
-/// them: (name, command), found by the folder the exe is in.
+// Unlike Scoop and winget, system packages never allow a --force override.
+type Owner = (&'static str, String);
+
+fn system_package(owner: Option<Owner>) -> Option<Owner> {
+    owner.filter(|(who, _)| matches!(*who, "apt" | "dnf" | "zypper" | "rpm"))
+}
+
+fn current_package() -> Option<Owner> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| system_package(managed_by(&exe)))
+}
+
+fn package_notice(who: &str, cmd: &str, latest: Option<&str>) -> String {
+    let status = match latest {
+        Some(v) if is_newer(v) => format!("Butler {v} is available (you have {CURRENT})."),
+        Some(_) => format!("Butler {CURRENT} is up to date."),
+        None => format!("Could not check for a newer version of Butler {CURRENT}."),
+    };
+    if cmd.is_empty() {
+        return format!("{status} Your system's package manager owns this copy. Download the package from {RELEASES}.");
+    }
+    format!("{status} Your system's package manager ({who}) owns this copy. Butler leaves it unchanged. If you use the Butler repository, run `{cmd}`. Otherwise, download the package from {RELEASES}.")
+}
+
 fn managed_by(exe: &Path) -> Option<(&'static str, String)> {
     butler_core::update_managed_by(exe, "butler")
 }
@@ -407,8 +527,35 @@ fn restore_hint(backup: &Path, exe: &Path) -> String {
     if cfg!(windows) {
         format!("copy /Y \"{}\" \"{}\"", backup.display(), exe.display())
     } else {
-        format!("cp \"{}\" \"{}\"", backup.display(), exe.display())
+        sh_restore_hint(backup, exe)
     }
+}
+
+fn sh_restore_hint(backup: &Path, exe: &Path) -> String {
+    let quote = |path: &Path| path.to_string_lossy().replace('\'', r"'\''");
+    format!("cp '{}' '{}'", quote(backup), quote(exe))
+}
+
+/// Unix: a copy is made beside `exe` and renamed into place, so a running butler or a reader never sees a half
+/// file. Windows: the file is written.
+#[cfg(unix)]
+fn put_back_file(exe: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>) -> std::io::Result<()> {
+    let (tmp, f) = stage(exe, STAGED, bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
+    drop(f);
+    let r = match old {
+        Some(md) => like(&tmp, md),
+        None => Ok(()),
+    }
+    .and_then(|()| std::fs::rename(&tmp, exe));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+#[cfg(not(unix))]
+fn put_back_file(exe: &Path, bytes: &[u8], _: Option<&std::fs::Metadata>) -> std::io::Result<()> {
+    std::fs::write(exe, bytes)
 }
 
 /// Puts `new` (already verified against `m`) in place of `exe`, keeping a verified backup until the new
@@ -423,8 +570,7 @@ fn replace_exe(pk: &PublicKey, m: &Manifest, exe: &Path, new: &[u8]) -> Result<(
         ))
     })?;
     let old_sha = sha256_hex(&old);
-    #[cfg(unix)]
-    let old_perms = std::fs::metadata(exe).map(|m| m.permissions()).ok();
+    let old_meta = std::fs::metadata(exe).ok();
     let (backup, bk) = if fault("backup").is_some() {
         Err(Error::User("backup failed (test)".into()))
     } else {
@@ -505,13 +651,8 @@ fn replace_exe(pk: &PublicKey, m: &Manifest, exe: &Path, new: &[u8]) -> Result<(
                 if fault("restore").is_some() {
                     return Err(std::io::Error::from_raw_os_error(5));
                 }
-                std::fs::write(exe, &b)
+                put_back_file(exe, &b, old_meta.as_ref())
             })?;
-            // A file made anew has the default mode: give back the executable bit of the original.
-            #[cfg(unix)]
-            if let Some(p) = &old_perms {
-                std::fs::set_permissions(exe, p.clone())?;
-            }
             let now = std::fs::read(exe)?;
             if sha256_hex(&now) == old_sha {
                 Ok(())
@@ -536,6 +677,10 @@ fn replace_exe(pk: &PublicKey, m: &Manifest, exe: &Path, new: &[u8]) -> Result<(
 }
 
 pub(crate) fn confirm(question: &str) -> bool {
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        eprintln!("No terminal. Use --yes to confirm without a terminal.");
+        return false;
+    }
     eprint!("{question}");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
@@ -549,19 +694,66 @@ fn needs_admin(exe: &Path) -> bool {
     if std::env::var_os("BUTLER_UPDATE_FAKE_ELEVATE").is_some() {
         return true;
     }
-    let probe = exe.with_file_name(unique_name(".butler-write-test-"));
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
-    {
-        Ok(f) => {
-            drop(f);
-            let _ = std::fs::remove_file(&probe);
-            false
-        }
+    match probe(exe) {
+        Ok(()) => false,
         Err(e) => cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied,
     }
+}
+
+/// Can a file be made beside `exe`?
+fn probe(exe: &Path) -> std::io::Result<()> {
+    let probe = exe.with_file_name(unique_name(".butler-write-test-"));
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)?;
+    drop(f);
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
+/// Unix: the folder of `exe` cannot be written by this user. Butler never asks for administrator rights there
+/// (no sudo): it says what to do.
+fn write_problem(exe: &Path) -> Option<String> {
+    if !cfg!(unix) {
+        return None;
+    }
+    probe(exe).err().map(|e| {
+        if e.raw_os_error() == Some(30) {
+            return format!(
+                "{} is on a read-only disk, so Butler cannot update itself there. Nothing was changed. Use a copy on a disk that can be written (the install script puts it in ~/.local/bin). Butler never uses sudo",
+                exe.parent().unwrap_or(exe).display()
+            );
+        }
+        format!(
+            "Butler cannot write to {} ({e}), so it cannot update itself there. Nothing was changed. Run `butler update` \
+             as the user who owns that folder, or install Butler in a folder you can write (the install script uses \
+             ~/.local/bin). Butler never uses sudo",
+            exe.parent().unwrap_or(exe).display()
+        )
+    })
+}
+
+const RELEASES: &str = "https://github.com/M-Kalanithi-14/butler/releases";
+
+/// Linux: this copy belongs to the package manager (`butler_core::package_owner`). Returns the way to update it
+/// (text), else None. Nothing is replaced, also not with --force.
+fn package_how(exe: &Path, version: &str) -> Option<String> {
+    use butler_core::PackageOwner;
+    let owner = butler_core::package_owner(exe)?;
+    let get = format!("download Butler {version} from {RELEASES}/tag/v{version}");
+    Some(match owner {
+        PackageOwner::Dpkg => format!("{get}, then run `sudo apt install ./<the .deb file>`"),
+        PackageOwner::Rpm => {
+            let suse = std::fs::read_to_string("/etc/os-release")
+                .is_ok_and(|t| t.to_lowercase().contains("suse"));
+            let tool = if suse { "zypper" } else { "dnf" };
+            format!("{get}, then run `sudo {tool} install ./<the .rpm file>`")
+        }
+        PackageOwner::Unknown => format!(
+            "{get}, then install the package file with your system's package manager (dpkg and rpm could not say who owns this file, so Butler treats it as managed by the system)"
+        ),
+    })
 }
 
 /// Only Program Files\Butler\butler.exe is started with administrator rights, and only if the folder and the file
@@ -636,7 +828,19 @@ pub fn run(
     force: bool,
     elevated: bool,
 ) -> Result<(Value, String), Error> {
-    let r = run_inner(json, check, yes, force, elevated);
+    let r = run_inner(
+        json,
+        check,
+        yes,
+        force,
+        elevated,
+        fetch_manifest(MANUAL_TIMEOUT),
+        || {
+            let exe = std::env::current_exe();
+            let owner = exe.as_deref().ok().and_then(managed_by);
+            (exe, owner)
+        },
+    );
     if let (true, Err(e)) = (elevated, &r) {
         eprintln!("error: {e}");
         // Wait for a key only when a person can press one, and not for ever: this may be started by hand or without a console.
@@ -659,16 +863,46 @@ fn run_inner(
     yes: bool,
     force: bool,
     elevated: bool,
+    manifest: Result<Manifest, Error>,
+    locate: impl FnOnce() -> (std::io::Result<PathBuf>, Option<Owner>),
 ) -> Result<(Value, String), Error> {
-    let m = fetch_manifest(MANUAL_TIMEOUT)?;
-    if !is_newer(&m.version) {
+    let current = manifest.as_ref().is_ok_and(|m| !is_newer(&m.version));
+    // A failed path lookup matters only for replacement, never for an up-to-date copy.
+    let (exe, owner) = locate();
+    if let Some((who, cmd)) = system_package(owner.clone()) {
+        let latest = manifest.as_ref().ok().map(|m| m.version.as_str());
+        let text = package_notice(who, &cmd, latest);
+        let info = json!({"current": CURRENT, "latest": latest, "installed": false,
+            "update_available": latest.map(is_newer), "managed_by": who,
+            "command": (!cmd.is_empty()).then_some(cmd), "download_page": RELEASES});
+        return Ok((info, text));
+    }
+    let m = manifest?;
+    if current {
         if let Some(d) = butler_core::update_dir_existing("butler") {
-            clear_kept(&d, None); // a kept file of an older version goes
+            clear_kept(&d, None);
         }
         let info = json!({"current": CURRENT, "latest": m.version, "update_available": false, "installed": false});
         return Ok((info, format!("Butler {CURRENT} is up to date.")));
     }
     let mut info = json!({"current": CURRENT, "latest": m.version, "update_available": true, "installed": false});
+    // A copy of a .deb or .rpm package is never replaced (also not with --force); it is only told how to update.
+    if let Ok(exe) = &exe {
+        if let Some(how) = package_how(exe, &m.version) {
+            info["managed_by"] = json!("package manager");
+            let text = format!(
+                "Butler {} is available (you have {CURRENT}). This copy ({}) belongs to the package manager, so Butler does not replace it. To update: {how}.",
+                m.version,
+                exe.display()
+            );
+            // `--check` only reports. Anything else asked for an installation, and nothing was installed.
+            return if check || (json && !yes) {
+                Ok((info, text))
+            } else {
+                Err(Error::User(text))
+            };
+        }
+    }
     if check || (json && !yes) {
         let text = format!(
             "Butler {} is available (you have {CURRENT}). Run `butler update` to install it.",
@@ -676,14 +910,18 @@ fn run_inner(
         );
         return Ok((info, text));
     }
-    let exe = std::env::current_exe()
-        .map_err(|e| Error::User(format!("cannot find this program: {e}")))?;
-    if let (Some((who, cmd)), false) = (managed_by(&exe), force) {
+    let exe = exe.map_err(|e| Error::User(format!("cannot find this program: {e}")))?;
+    if let (Some((who, cmd)), false) = (owner, force) {
         return Err(Error::User(format!(
             "this Butler was installed by {who} ({}); update it with `{cmd}` so {who} keeps track of it. \
              To replace the file here anyway, run `butler update --force`",
             exe.display()
         )));
+    }
+    if !elevated {
+        if let Some(why) = write_problem(&exe) {
+            return Err(Error::User(why));
+        }
     }
     if !yes && !confirm(&format!("Install Butler {}? [y/N] ", m.version)) {
         return Ok((info, "Not installed.".into()));
@@ -745,19 +983,43 @@ pub fn start_auto_check(skip: bool) -> Option<Receiver<Option<String>>> {
         let found = fetch_manifest(NOTICE_WAIT)
             .ok()
             .filter(|m| is_newer(&m.version))
-            .map(|m| m.version);
+            .map(|m| notice_line(&m.version));
         let _ = tx.send(found);
     });
     Some(rx)
 }
 
+fn auto_notice(v: &str, package: Option<Owner>) -> String {
+    match package {
+        Some((who, cmd)) => package_notice(who, &cmd, Some(v)),
+        None => format!("Butler {v} is available. Run `butler update`."),
+    }
+}
+
+fn notice_line(v: &str) -> String {
+    if let Some(owner) = current_package() {
+        return auto_notice(v, Some(owner));
+    }
+    match std::env::current_exe()
+        .ok()
+        .and_then(|e| package_how(&e, v))
+    {
+        Some(how) => {
+            format!("Butler {v} is available. This copy belongs to the package manager: {how}.")
+        }
+        None => auto_notice(v, None),
+    }
+}
+
 /// Prints the notice if the check found a newer version within the wait limit.
 pub fn finish_auto_check(rx: Option<Receiver<Option<String>>>, skip: bool) {
     if let Some(Ok(Some(v))) = rx.map(|r| r.recv_timeout(NOTICE_WAIT)) {
-        eprintln!("Butler {v} is available. Run `butler update`.");
+        eprintln!("{v}");
     }
     if !skip && std::env::var_os("CI").is_none() {
-        say_pending();
+        if let Some(path) = state_file(false) {
+            say_pending(&path, current_package);
+        }
     }
 }
 
@@ -824,20 +1086,21 @@ fn start_background(mode: &str) {
 }
 
 /// One line for the user, once.
-fn say_pending() {
-    let Some(path) = state_file(false) else {
-        return;
-    };
-    let mut st = read_state(&path);
+fn say_pending(path: &Path, package: impl FnOnce() -> Option<Owner>) {
+    let mut st = read_state(path);
     let Some(line) = st["message"]
         .as_str()
         .filter(|_| st["shown"] == json!(false))
     else {
         return;
     };
+    // The state file may still contain an install offer from a standalone copy.
+    if line.contains("`butler update`") && package().is_some() {
+        return;
+    }
     eprintln!("{line}");
     st["shown"] = json!(true);
-    let _ = std::fs::write(&path, st.to_string());
+    let _ = std::fs::write(path, st.to_string());
 }
 
 fn leave_line(text: &str) {
@@ -851,7 +1114,7 @@ fn leave_line(text: &str) {
 
 fn kept_names(version: &str) -> (String, String) {
     (
-        format!("butler-{version}.exe"),
+        format!("butler-{version}{EXT}"),
         format!("butler-{version}.json"),
     )
 }
@@ -862,7 +1125,7 @@ fn clear_kept(dir: &Path, keep: Option<&str>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         let ours = n.starts_with("butler-")
-            && (n.ends_with(".exe") || n.ends_with(".json") || n.ends_with(".part"));
+            && (n.ends_with(EXT) || n.ends_with(".json") || n.ends_with(".part"));
         if ours && !keep.as_ref().is_some_and(|(a, b)| n == *a || n == *b) {
             let _ = std::fs::remove_file(e.path());
         }
@@ -941,10 +1204,26 @@ pub fn background(mode: &str) {
     let Ok(m) = fetch_manifest(MANUAL_TIMEOUT) else {
         return;
     }; // no network or no valid manifest: try again later
-    if let Err(e) = background_inner(mode, &m) {
-        leave_line(&format!(
-            "Butler {} could not be prepared in the background: {e}. Run `butler update`.",
-            m.version
+    background_update(&m.version, current_package(), leave_line, || {
+        background_inner(mode, &m)
+    });
+}
+
+fn background_update(
+    version: &str,
+    package: Option<Owner>,
+    notify: impl FnOnce(&str),
+    prepare: impl FnOnce() -> Result<(), Error>,
+) {
+    if let Some((who, cmd)) = package {
+        if is_newer(version) {
+            notify(&package_notice(who, &cmd, Some(version)));
+        }
+        return;
+    }
+    if let Err(e) = prepare() {
+        notify(&format!(
+            "Butler {version} could not be prepared in the background: {e}. Run `butler update`."
         ));
     }
 }
@@ -968,6 +1247,12 @@ fn background_inner(mode: UpdateMode, m: &Manifest) -> Result<(), Error> {
         leave_line(&format!("Butler {v} is available. Update it with `{cmd}`."));
         return Ok(());
     }
+    if let Some(how) = package_how(&exe, v) {
+        leave_line(&format!(
+            "Butler {v} is available. This copy belongs to the package manager: {how}."
+        ));
+        return Ok(());
+    }
     require_https(&m.url)?;
     let pk = pubkey()?;
     let have = kept_bytes(&dir, m, &pk);
@@ -981,7 +1266,7 @@ fn background_inner(mode: UpdateMode, m: &Manifest) -> Result<(), Error> {
         }
     };
     // A copy that this user cannot write (Program Files) is never changed without the administrator question.
-    if mode == UpdateMode::Download || needs_admin(&exe) {
+    if mode == UpdateMode::Download || needs_admin(&exe) || write_problem(&exe).is_some() {
         leave_line(&format!(
             "Butler {v} is downloaded. Run `butler update` to install it{}.",
             if mode == UpdateMode::Install {
@@ -1009,6 +1294,14 @@ fn background_inner(mode: UpdateMode, m: &Manifest) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_restore_quotes_both_paths() {
+        assert_eq!(
+            sh_restore_hint(Path::new("/a b/c'd"), Path::new("/e'f/g h")),
+            r"cp '/a b/c'\''d' '/e'\''f/g h'"
+        );
+    }
     use minisign::{KeyAlgorithm, KeyPair};
 
     /// Base64 of the .sig text for `data`, as the manifest and the release files carry it.
@@ -1026,9 +1319,11 @@ mod tests {
 
     /// A manifest JSON with a valid manifest signature for `version` and `sha`.
     fn manifest_json(kp: &KeyPair, version: &str, sha: &str, exe_sig: &str) -> Vec<u8> {
-        let msig = sign(kp, format!("butler\n{version}\n{sha}\n").as_bytes());
-        json!({"version": version, "url": "https://example.invalid/butler.exe",
-               "sha256": sha, "signature": exe_sig, "manifest_signature": msig})
+        let msig = sign(kp, format!("{}\n{version}\n{sha}\n", product()).as_bytes());
+        wrap_entry(
+            json!({"version": version, "url": "https://example.invalid/butler.exe",
+               "sha256": sha, "signature": exe_sig, "manifest_signature": msig}),
+        )
         .to_string()
         .into_bytes()
     }
@@ -1039,7 +1334,7 @@ mod tests {
             version: "9.9.9".into(),
             url: String::new(),
             signature: sign(kp, exe),
-            manifest_signature: sign(kp, format!("butler\n9.9.9\n{sha}\n").as_bytes()),
+            manifest_signature: sign(kp, format!("{}\n9.9.9\n{sha}\n", product()).as_bytes()),
             sha256: sha,
         }
     }
@@ -1109,8 +1404,71 @@ mod tests {
     #[test]
     fn load_manifest_refuses_unsigned_manifest() {
         let (_, pk) = key();
-        let bytes = br#"{"version":"9.9.9","url":"https://x/butler.exe","sha256":"00","signature":"","manifest_signature":""}"#;
-        assert!(load_manifest(bytes, &pk).is_err());
+        let entry = json!({"version":"9.9.9","url":"https://x/butler.exe","sha256":"00","signature":"","manifest_signature":""});
+        assert!(load_manifest(wrap_entry(entry).to_string().as_bytes(), &pk).is_err());
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn linux_reads_only_its_own_entry() {
+        let (kp, pk) = key();
+        // Only the Windows entry at the top: no entry for this system, said clearly.
+        let sha = "ab".repeat(32);
+        let msig = sign(&kp, format!("butler\n9.9.9\n{sha}\n").as_bytes());
+        let win_only = json!({"version":"9.9.9","url":"https://x/b.exe","sha256":sha,"signature":"","manifest_signature":msig});
+        let err = load_manifest(win_only.to_string().as_bytes(), &pk)
+            .err()
+            .expect("no entry")
+            .to_string();
+        assert!(
+            err.contains("no Butler for this system (linux-x64)"),
+            "{err}"
+        );
+        // A Windows signature copied into the Linux entry does not verify (the product name is signed).
+        let forged = json!({"platforms": {"linux-x64": win_only}});
+        assert!(load_manifest(forged.to_string().as_bytes(), &pk).is_err());
+        // The right entry, beside the Windows one, is read.
+        let good = manifest_json(&kp, "9.9.9", &sha, "");
+        let mut both: Value = serde_json::from_slice(&good).unwrap();
+        both["version"] = json!("1.0.0"); // top-level (Windows) fields are ignored here
+        assert_eq!(
+            load_manifest(both.to_string().as_bytes(), &pk)
+                .unwrap()
+                .version,
+            "9.9.9"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_keeps_mode_and_a_link_to_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("butler");
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o4755)).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&exe, &link).unwrap();
+        let (staged, f) = stage(&exe, STAGED, b"new").unwrap();
+        assert_eq!(f.metadata().unwrap().permissions().mode() & 0o7777, 0o700);
+        drop(f);
+        swap_in(&staged, &exe).unwrap();
+        assert_eq!(std::fs::read(&link).unwrap(), b"new");
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let mode = std::fs::metadata(&exe).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o755, "the setuid bit must be gone");
+        assert!(!staged.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disk_full_error_says_what_to_do() {
+        let full = std::io::Error::from_raw_os_error(28);
+        assert!(space_hint(&full).contains("free some space"));
+        assert_eq!(space_hint(&std::io::Error::from_raw_os_error(13)), "");
     }
 
     #[cfg(not(feature = "test-hooks"))]
@@ -1124,6 +1482,187 @@ mod tests {
     fn notice_wait_is_three_seconds() {
         // SPEC-003 NFR-2: the integration test measures against this constant.
         assert_eq!(NOTICE_WAIT, Duration::from_secs(3));
+    }
+
+    const APT_UPGRADE: &str = "sudo apt update && sudo apt install --only-upgrade butler";
+
+    fn apt() -> Option<Owner> {
+        Some(("apt", APT_UPGRADE.into()))
+    }
+
+    #[test]
+    fn system_package_filter_preserves_windows_overrides() {
+        for who in ["apt", "dnf", "zypper", "rpm", "winget", "Scoop"] {
+            assert_eq!(
+                system_package(Some((who, String::new()))).is_some(),
+                !matches!(who, "winget" | "Scoop")
+            );
+        }
+        assert!(system_package(None).is_none());
+    }
+
+    #[test]
+    fn run_inner_package_stops_even_with_force() {
+        let (kp, _) = key();
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("butler");
+        std::fs::write(&exe, b"packaged").unwrap();
+        for (who, command) in [
+            ("apt", APT_UPGRADE),
+            ("dnf", "sudo dnf upgrade butler"),
+            ("zypper", "sudo zypper refresh && sudo zypper update butler"),
+        ] {
+            for (check, yes, force) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, true),
+                (true, true, true),
+            ] {
+                let (info, text) = run_inner(
+                    false,
+                    check,
+                    yes,
+                    force,
+                    false,
+                    Ok(exe_manifest(&kp, b"new")),
+                    || (Ok(exe.clone()), Some((who, command.into()))),
+                )
+                .unwrap();
+                assert_eq!(info["installed"], false);
+                assert_eq!(info["managed_by"], who);
+                assert_eq!(info["command"], command);
+                assert_eq!(info["update_available"], true);
+                assert!(text.contains("Butler 9.9.9 is available"), "{text}");
+                assert!(text.contains(&format!("package manager ({who})")), "{text}");
+                assert!(text.contains(&format!("`{command}`")), "{text}");
+                assert!(text.contains(RELEASES) && !text.contains("butler update"));
+                assert_eq!(std::fs::read(&exe).unwrap(), b"packaged");
+            }
+        }
+    }
+
+    #[test]
+    fn current_standalone_does_not_need_a_resolved_path() {
+        let (kp, _) = key();
+        let mut m = exe_manifest(&kp, b"");
+        m.version = CURRENT.into();
+        let (info, _) = run_inner(false, false, false, false, false, Ok(m), || {
+            (Err(std::io::Error::other("missing path")), None)
+        })
+        .unwrap();
+        assert_eq!(info["update_available"], false);
+    }
+
+    #[test]
+    fn package_reports_failed_fetch_without_installing() {
+        let (info, text) = run_inner(
+            false,
+            false,
+            true,
+            true,
+            false,
+            Err(Error::User("offline".into())),
+            || (Ok(PathBuf::from("/usr/bin/butler")), apt()),
+        )
+        .unwrap();
+        assert_eq!(info.get("latest"), Some(&Value::Null));
+        assert_eq!(info["installed"], false);
+        assert_eq!(info["command"], APT_UPGRADE);
+        assert!(text.contains(APT_UPGRADE));
+        assert!(text.contains("Could not check") && text.contains(RELEASES));
+    }
+
+    #[test]
+    fn standalone_upgrade_requires_a_resolved_path() {
+        let (kp, _) = key();
+        let err = run_inner(
+            false,
+            false,
+            true,
+            false,
+            false,
+            Ok(exe_manifest(&kp, b"")),
+            || (Err(std::io::Error::other("missing path")), None),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("cannot find this program"));
+    }
+
+    #[test]
+    fn standalone_check_reports_newer_version_without_a_resolved_path() {
+        let (kp, _) = key();
+        for (json, check) in [(false, true), (true, false)] {
+            let (info, _) = run_inner(
+                json,
+                check,
+                false,
+                false,
+                false,
+                Ok(exe_manifest(&kp, b"")),
+                || (Err(std::io::Error::other("missing path")), None),
+            )
+            .unwrap();
+            assert_eq!(info["latest"], "9.9.9");
+            assert_eq!(info["update_available"], true);
+            assert_eq!(info["installed"], false);
+        }
+    }
+
+    #[test]
+    fn auto_notice_uses_package_guidance() {
+        let text = auto_notice("9.9.9", apt());
+        assert!(text.contains("sudo apt update") && !text.contains("butler update"));
+        assert!(auto_notice("9.9.9", None).contains("`butler update`"));
+        let unknown = auto_notice("9.9.9", Some(("rpm", String::new())));
+        assert!(unknown.contains(RELEASES) && !unknown.contains('`'));
+    }
+
+    #[test]
+    fn say_pending_skips_stale_self_update_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        std::fs::write(
+            &path,
+            json!({"message":"Run `butler update`.","shown":false}).to_string(),
+        )
+        .unwrap();
+        say_pending(&path, apt);
+        assert_eq!(read_state(&path)["shown"], false);
+        say_pending(&path, || None);
+        assert_eq!(read_state(&path)["shown"], true);
+    }
+
+    #[test]
+    fn background_skips_preparation_for_packages() {
+        let mut line = String::new();
+        background_update(
+            "9.9.9",
+            apt(),
+            |s| line.push_str(s),
+            || panic!("unexpected download"),
+        );
+        assert!(line.contains("sudo apt update"));
+        background_update(
+            CURRENT,
+            apt(),
+            |_| panic!("no update"),
+            || panic!("unexpected download"),
+        );
+    }
+
+    #[test]
+    fn package_notices_never_offer_self_update() {
+        for latest in [Some("999.0.0"), Some(CURRENT), None] {
+            let text = package_notice("dnf", "sudo dnf upgrade butler", latest);
+            assert!(text.contains("package manager (dnf)"));
+            assert!(text.contains("sudo dnf upgrade butler"));
+            assert!(text.contains(RELEASES));
+            assert!(!text.contains("butler update"));
+            assert_eq!(
+                text.contains("999.0.0 is available"),
+                latest == Some("999.0.0")
+            );
+        }
     }
 
     #[test]

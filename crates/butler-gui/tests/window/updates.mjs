@@ -72,6 +72,60 @@ const wait = async (what, f, ms = 40000) => { const end = Date.now() + ms; while
 const keptFiles = () => (existsSync(kept) ? readdirSync(kept) : []);
 
 try {
+  await step('Check now: Linux packages show upgrade instructions, standalone copies offer install', async () => {
+    setMode('off');
+    await start();
+    await page.click('#nav button[data-view="settings"]');
+    const command = 'sudo apt update && sudo apt install --only-upgrade alfred-butler';
+    const url = 'https://github.com/M-Kalanithi-14/butler/releases';
+    await page.evaluate(({ command, url }) => {
+      const old = window.__TAURI__, invoke = old.core.invoke.bind(old.core);
+      window.__TAURI__ = { ...old, core: { ...old.core, invoke: async (c, a) => {
+        if (c === 'update_check') return { version: '9.9.9', notes: 'Test release' };
+        if (c === 'call' && a.cmd === 'update_mode') return window.standalone
+          ? { mode: 'off', managed: null, download_page: null }
+          : { mode: 'off', managed: command, download_page: url };
+        return invoke(c, a);
+      } } };
+    }, { command, url });
+    await page.click('#ucheck');
+    await page.waitForFunction((cmd) => document.querySelector('#upd-status').textContent.includes(cmd), command);
+    assert((await page.textContent('#upd-status')).includes(url));
+    assert.equal(await page.isVisible('#upd-dl'), true);
+    assert.equal(await page.getAttribute('#upd-dl', 'href'), url);
+    assert.equal(await page.isVisible('#uinstall'), false);
+    await page.click('#upd-banner-close');
+    await page.evaluate(() => { window.standalone = true; });
+    await page.click('#ucheck');
+    await page.waitForSelector('#uinstall:visible');
+    assert.equal(await page.isVisible('#upd-dl'), false);
+    assert(!(await page.textContent('#upd-status')).includes(command));
+    await stop();
+  });
+  await step('winget startup prepares command-only guidance without an install button', async () => {
+    setMode('off');
+    await start();
+    await page.click('#nav button[data-view="settings"]');
+    const command = 'winget upgrade MK.Alfred';
+    const calls = await page.evaluate(async (managed) => {
+      const old = window.__TAURI__, calls = [];
+      window.__TAURI__ = { ...old, core: { ...old.core, invoke: async (c, a) => {
+        if (c === 'update_report') return null;
+        if (c === 'call' && a.cmd === 'update_mode') return { mode: 'download', managed, download_page: null };
+        if (c === 'update_prepare' || c === 'update_check') {
+          calls.push(c);
+          return { version: '9.9.9', managed };
+        }
+        return old.core.invoke(c, a);
+      } } };
+      try { await startUpdates(); } finally { window.__TAURI__ = old; }
+      return calls;
+    }, command);
+    assert.deepEqual(calls, ['update_prepare']);
+    assert.equal(await page.textContent('#upd-banner-text'), `Alfred 9.9.9 is available. Update it with: ${command}`);
+    for (const id of ['upd-dl', 'uinstall', 'upd-banner-install']) assert.equal(await page.isVisible(`#${id}`), false);
+    await stop();
+  });
   await step('notify: tells the user and downloads nothing', async () => {
     setMode('notify'); hits = 0;
     await start();
