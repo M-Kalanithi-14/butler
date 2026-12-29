@@ -1,0 +1,19 @@
+Package: butler
+Architecture: amd64
+Version: 1.3.0-1
+Priority: optional
+Section: vcs
+Maintainer: M-Kalanithi-14 <74541319+M-Kalanithi-14@users.noreply.github.com>
+Installed-Size: 19618
+Suggests: poppler-utils
+Filename: pool/butler-1.3.0-1.amd64.deb
+Size: 6197178
+MD5sum: cec9465e14cf654830b02a362406bdb0
+SHA1: d27647719ff37ef2653d416d0171e404e13df7be
+SHA256: da1edc4b3a75dceb81e19d1f0d164f205972be8f012934541a271e0ad7c4a054
+SHA512: b32b7a6aee7cc90dda722fd45572c3b9f1bf6ac9a8ca8284536e78d224143e8a587096fb43ba8aab46ad21d956c8aa53a8f1cad0b52e8d795d86558230070c08
+Homepage: https://m-kalanithi-14.github.io/butler/
+Description: Version control for documents, spreadsheets and images
+ Butler keeps the versions of your files: documents, spreadsheets, images, and
+ more. This package installs the butler command.
+

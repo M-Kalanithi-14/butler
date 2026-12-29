@@ -1,0 +1,17 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Tue, 29 Dec 2026 06:18:13 +0000
+Suite: stable
+MD5Sum:
+ 717ed5c396b606f44e5febb21f868362              809 main/binary-amd64/Packages
+ 5871fe88c649cdc197a71e630eeaa2d0              546 main/binary-amd64/Packages.gz
+SHA1:
+ ff00ac3497f4057ecffd28f64ebd491329fe883b              809 main/binary-amd64/Packages
+ cc3e8c531485b84e319fd520449b70767eab7e23              546 main/binary-amd64/Packages.gz
+SHA256:
+ 35c80a8153ebf6e0e383ac4b3820806cbe5a401d52e8d270c24c0573f200cf12              809 main/binary-amd64/Packages
+ d4dee4a2c12974b5f0e6125a8bae5bb9c0472dd7d037ec891c684bd5c9596a6a              546 main/binary-amd64/Packages.gz
+SHA512:
+ 7ceb71ba45d2934fd074a077c80c6e951c22dc897b0b41916a99dc5d5d21cf5a2ffd791d9ceb95fc77944e59dfeed54ad93cf2af35de728c1806376eb3bbd552              809 main/binary-amd64/Packages
+ 5a5b5102fb859df5324e81bfc0f13c312942d02e2c984f958dc1813153c3e616e7620f94e960f55fc9a8527c8ea1071c1f847950ebe3a0bdff32278a5c6d5cdd              546 main/binary-amd64/Packages.gz

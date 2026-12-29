@@ -1,0 +1,7 @@
+[butler]
+name=Butler and Alfred
+baseurl=https://m-kalanithi-14.github.io/butler/repo/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc
