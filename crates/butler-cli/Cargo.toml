@@ -72,6 +72,7 @@ assets = [
   ["target/release/butler", "usr/bin/", "755"],
   ["packaging/copyright", "usr/share/doc/butler/copyright", "644"],
   ["../../Butler-THIRD-PARTY.txt", "usr/share/doc/butler/", "644"],
+  ["../../Butler-THIRD-PARTY.txt", "usr/share/licenses/butler/", "644"],
   ["../../LICENSE-MIT", "usr/share/doc/butler/", "644"],
   ["../../LICENSE-APACHE", "usr/share/doc/butler/", "644"],
 ]

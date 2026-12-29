@@ -15,6 +15,7 @@
         "desktopTemplate": "packaging/alfred.desktop",
         "files": {
           "/usr/share/doc/alfred-butler/Alfred-THIRD-PARTY.txt": "Alfred-THIRD-PARTY.txt",
+          "/usr/share/licenses/alfred-butler/Alfred-THIRD-PARTY.txt": "Alfred-THIRD-PARTY.txt",
           "/usr/share/doc/alfred-butler/copyright": "packaging/copyright",
           "/usr/share/doc/alfred-butler/LICENSE-MIT": "../../../LICENSE-MIT",
           "/usr/share/doc/alfred-butler/LICENSE-APACHE": "../../../LICENSE-APACHE"
