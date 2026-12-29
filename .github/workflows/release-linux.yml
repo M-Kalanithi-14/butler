@@ -21,6 +21,7 @@ jobs:
   appimage:
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'alfred-v')
     uses: ./.github/workflows/linux-appimage.yml
+    secrets: inherit
   build:
     if: github.ref_type != 'tag' || startsWith(github.ref_name, 'v')
     runs-on: ubuntu-22.04

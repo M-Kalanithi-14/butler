@@ -77,8 +77,8 @@ jobs:
   sign:
     needs: [host, distros]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'alfred-v')
-    # The reusable workflow gets signing secrets from the release environment
-    # via `environment:`. The caller needs no `secrets:` block.
+    # The reusable workflow reads signing secrets from the release environment;
+    # the caller must pass them with `secrets: inherit`.
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
