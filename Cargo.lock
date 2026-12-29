@@ -353,6 +353,7 @@ dependencies = [
  "butler-shell",
  "butler-types",
  "image",
+ "libc",
  "minisign",
  "serde",
  "serde_json",

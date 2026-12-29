@@ -405,6 +405,7 @@ dependencies = [
  "butler-core",
  "butler-shell",
  "butler-types",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

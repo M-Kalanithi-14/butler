@@ -1045,21 +1045,37 @@ fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::ffi::{c_char, CString};
+    use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
-    unsafe extern "C" {
-        #[cfg_attr(target_os = "macos", link_name = "renameatx_np")]
-        fn renameat2(fd: i32, from: *const c_char, fd2: i32, to: *const c_char, flags: u32) -> i32;
-    }
     let from = CString::new(from.as_os_str().as_bytes())?;
     let to = CString::new(to.as_os_str().as_bytes())?;
-    // AT_FDCWD and RENAME_NOREPLACE (RENAME_EXCL on macOS).
+    // SAFETY: both C strings live through the syscall; RENAME_NOREPLACE prevents replacement.
     #[cfg(target_os = "linux")]
-    let (cwd, exclusive) = (-100, 1);
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
     #[cfg(target_os = "macos")]
-    let (cwd, exclusive) = (-2, 4);
-    // SAFETY: both C strings live through the call; no replacement, even for empty directories.
-    if unsafe { renameat2(cwd, from.as_ptr(), cwd, to.as_ptr(), exclusive) } != 0 {
+    let result = {
+        unsafe extern "C" {
+            fn renameatx_np(
+                fd: i32,
+                from: *const std::ffi::c_char,
+                fd2: i32,
+                to: *const std::ffi::c_char,
+                flags: u32,
+            ) -> i32;
+        }
+        // SAFETY: both C strings live through the call; -2 is AT_FDCWD, 4 is RENAME_EXCL.
+        unsafe { renameatx_np(-2, from.as_ptr(), -2, to.as_ptr(), 4) }
+    };
+    if result != 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())

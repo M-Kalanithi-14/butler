@@ -13,6 +13,9 @@ serde = "1.0.230"
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [features]
 # the engine's test hooks, for the tests that need a version made as an old Butler made it
 test-hooks = ["butler-core/test-hooks"]

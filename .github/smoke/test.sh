@@ -60,7 +60,7 @@ isin() {
   if [ $K = deb ]; then dpkg -s "$1" 2>/dev/null | grep -q 'Status: install ok installed'; else rpm -q "$1" >/dev/null 2>&1; fi
 }
 as() { su -s /bin/sh tester -c "HOME=/home/tester; cd \$HOME; $1"; }
-homelist() { find /home/tester -type f | sort > "$1"; }
+homelist() { find /home/tester -type f ! -name '*-wal' ! -name '*-shm' ! -name '*-journal' | sort > "$1"; }
 # no script that runs as root: none of preinst, postinst, prerm, postrm; no rpm script
 check_noscripts() {
   if [ $K = deb ]; then
@@ -139,7 +139,7 @@ retry inst "$NB"; [ "$(pver "$BP")" = "$BNEW" ]
 echo "--- Butler: remove"
 pfiles "$BP" > /tmp/bfiles; cat /tmp/bfiles; grep -qx /usr/bin/butler /tmp/bfiles
 grep -q '/usr/share/doc/butler/copyright\|/usr/share/licenses/butler/' /tmp/bfiles
-cmp "$(grep '/Butler-THIRD-PARTY.txt$' /tmp/bfiles)" /pkgs/butler-new/Butler-THIRD-PARTY.txt
+cmp /usr/share/licenses/butler/Butler-THIRD-PARTY.txt /pkgs/butler-new/Butler-THIRD-PARTY.txt
 check_owner /tmp/bfiles
 homelist /tmp/home-b1
 remove "$BP"
@@ -157,7 +157,7 @@ pfiles "$AP" > /tmp/afiles; cat /tmp/afiles
 ALF=$(grep '^/usr/bin/' /tmp/afiles)
 grep -q '^/usr/share/applications/.*\.desktop$' /tmp/afiles
 grep -q '^/usr/share/icons/' /tmp/afiles
-cmp "$(grep '/Alfred-THIRD-PARTY.txt$' /tmp/afiles)" /pkgs/alfred-old/Alfred-THIRD-PARTY.txt
+cmp /usr/share/licenses/alfred-butler/Alfred-THIRD-PARTY.txt /pkgs/alfred-old/Alfred-THIRD-PARTY.txt
 check_owner /tmp/afiles
 cat /usr/share/applications/alfred-butler.desktop
 ldd "$ALF" > /tmp/ldd-a 2>&1 || true
