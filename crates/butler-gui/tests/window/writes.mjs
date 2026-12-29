@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { pick, pickBtn, openBtn, entries, close } from './menu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_EXE || path.resolve(here, '../../src-tauri/target/release/butler-desktop.exe');
@@ -103,8 +104,8 @@ const conflict = (dir) => { // main and side both change a.txt; the merge stops 
   writeFileSync(path.join(dir, 'a.txt'), 'main\n'); cli(dir, 'commit', '-m', 'Main edit');
   conflictingMerge(dir, 'side');
 };
-const selectVersion = async (text) => { await nav('versions'); await page.click(`#timeline li button:has-text("${text}")`); await page.waitForSelector('#version-actions:not([hidden])'); await page.waitForFunction(() => !document.querySelector('#v-amend-save').disabled); }; // not Revert: the first version has it off
-const selectFile = async (text, file) => { await selectVersion(text); await page.click(`#files li button:has-text("${file}")`); await page.waitForFunction(() => !document.querySelector('#copy').disabled || document.querySelector('#copy').hidden); };
+const selectVersion = async (text) => { await nav('versions'); await page.click(`#timeline li button:has-text("${text}")`); await page.waitForSelector('#version-actions:not([hidden])'); await page.waitForFunction(() => !document.querySelector('#v-amend-save').disabled); }; // the list opens when the answers are here
+const selectFile = async (text, file) => { await selectVersion(text); await page.click(`#files li button:has-text("${file}")`); await page.waitForFunction(() => !document.querySelector('#f-actions').disabled); };
 
 // One scenario: the write is sent from A, B is opened while its answer is still on the way.
 async function elsewhere(name, { cmd, prepare = () => {}, begin, verify }) {
@@ -157,22 +158,22 @@ try {
   });
   await elsewhere('edit the last message (amend)', {
     cmd: 'amend',
-    begin: async () => { await selectVersion('A base'); await page.click('#v-amend'); await page.fill('#v-amend-msg', 'Renamed in A'); await page.click('#v-amend-save'); },
+    begin: async () => { await selectVersion('A base'); await pickBtn(page, '#v-actions', 'Edit last message'); await page.fill('#v-amend-msg', 'Renamed in A'); await page.click('#v-amend-save'); },
     verify: async () => { assert(cli(A, 'log').includes('Renamed in A')); },
   });
   await elsewhere('revert', {
     cmd: 'revert', prepare: () => { writeFileSync(path.join(A, 'a.txt'), 'two\n'); cli(A, 'commit', '-m', 'A two'); },
-    begin: async () => { await selectVersion('A two'); await page.click('#v-revert'); },
+    begin: async () => { await selectVersion('A two'); await pickBtn(page, '#v-actions', 'Revert this version'); },
     verify: async () => { assert(cli(A, 'log').includes('Revert') && rd(A, 'a.txt') === 'one\n'); },
   });
   await elsewhere('copy a change from another branch (pick)', {
     cmd: 'pick', prepare: () => { cli(A, 'branch', 'create', 'side'); cli(A, 'switch', 'side'); writeFileSync(path.join(A, 's.txt'), 'side\n'); cli(A, 'commit', '-m', 'Side change'); cli(A, 'switch', 'main'); },
-    begin: async () => { await nav('versions'); await page.check('#g-all'); await page.waitForSelector('#timeline li button:has-text("Side change")'); await page.click('#timeline li button:has-text("Side change")'); await page.waitForSelector('#v-pick:not([hidden]):not([disabled])'); await page.click('#v-pick'); },
+    begin: async () => { await nav('versions'); await page.check('#g-all'); await page.waitForSelector('#timeline li button:has-text("Side change")'); await page.click('#timeline li button:has-text("Side change")'); await page.waitForFunction(() => !document.querySelector('#v-actions').disabled); await pickBtn(page, '#v-actions', 'Copy this change'); },
     verify: async () => { assert(existsSync(path.join(A, 's.txt')), 's.txt was not copied into A'); },
   });
   await elsewhere('restore a copy', {
     cmd: 'restore', prepare: () => { writeFileSync(path.join(A, 'a.txt'), 'two\n'); cli(A, 'commit', '-m', 'A two'); },
-    begin: async () => { await selectFile('A two', 'a.txt'); await page.click('#copy'); },
+    begin: async () => { await selectFile('A two', 'a.txt'); await pickBtn(page, '#f-actions', 'Save a copy'); },
     verify: async () => {
       const n = await page.evaluate(() => document.querySelector('#notice').textContent);
       const p = n.replace(/^.*Saved a copy:\s*/, '').split(',')[0].trim();
@@ -183,7 +184,7 @@ try {
   });
   await elsewhere('restore and replace', {
     cmd: 'restore', prepare: () => { writeFileSync(path.join(A, 'a.txt'), 'two\n'); cli(A, 'commit', '-m', 'A two'); },
-    begin: async () => { await selectFile('A base', 'a.txt'); await page.click('#replace'); },
+    begin: async () => { await selectFile('A base', 'a.txt'); await pickBtn(page, '#f-actions', 'Go back to this version'); },
     verify: async () => { assert.equal(rd(A, 'a.txt'), 'one\n'); },
   });
   await elsewhere('stash changes', {
@@ -193,22 +194,22 @@ try {
   });
   await elsewhere('restore stashed changes', {
     cmd: 'stash_pop', prepare: () => { writeFileSync(path.join(A, 'a.txt'), 'wip\n'); cli(A, 'stash', 'push', '-m', 'pop me'); },
-    begin: async () => { await nav('changes'); await page.click('#stashes li button:has-text("Restore")'); },
+    begin: async () => { await nav('changes'); await pick(page, '#stashes li', 'Restore'); },
     verify: async () => { assert(rd(A, 'a.txt') === 'wip\n' && !cli(A, 'stash', 'list').includes('pop me')); },
   });
   await elsewhere('delete a stash', {
     cmd: 'stash_drop', prepare: () => { writeFileSync(path.join(A, 'a.txt'), 'wip\n'); cli(A, 'stash', 'push', '-m', 'drop me'); },
-    begin: async () => { await nav('changes'); await page.click('#stashes li button:has-text("Delete")'); },
+    begin: async () => { await nav('changes'); await pick(page, '#stashes li', 'Delete'); },
     verify: async () => { assert(!cli(A, 'stash', 'list').includes('drop me') && rd(A, 'a.txt') === 'one\n'); },
   });
   await elsewhere('resolve a conflicted file', {
     cmd: 'resolve', prepare: () => conflict(A),
-    begin: async () => { await page.evaluate(() => showMerge(null)); await page.click('#merge-conflicts li button'); await page.waitForSelector('#merge-side:not([hidden])'); await page.click('#keep-mine'); },
+    begin: async () => { await page.evaluate(() => showMerge(null)); await page.click('#merge-conflicts li button'); await page.waitForSelector('#merge-side:not([hidden])'); await pickBtn(page, '#merge-actions', 'Keep mine'); },
     verify: async () => { assert.equal(rd(A, 'a.txt'), 'main\n'); },
   });
   await elsewhere('finish a merge', {
     cmd: 'commit', prepare: () => conflict(A),
-    begin: async () => { await page.evaluate(() => showMerge(null)); await page.click('#merge-conflicts li button'); await page.waitForSelector('#merge-side:not([hidden])'); await page.click('#keep-theirs'); await page.waitForFunction(() => !document.querySelector('#merge-finish').disabled); await page.fill('#merge-msg', 'Finish in A'); await page.click('#merge-finish'); },
+    begin: async () => { await page.evaluate(() => showMerge(null)); await page.click('#merge-conflicts li button'); await page.waitForSelector('#merge-side:not([hidden])'); await pickBtn(page, '#merge-actions', 'Keep theirs'); await page.waitForFunction(() => !document.querySelector('#merge-finish').disabled); await page.fill('#merge-msg', 'Finish in A'); await page.click('#merge-finish'); },
     verify: async () => { assert(cli(A, 'log').includes('Finish in A')); },
   });
   await elsewhere('cancel a merge', {
@@ -218,7 +219,7 @@ try {
   });
   await elsewhere('start a merge', {
     cmd: 'merge', prepare: () => { cli(A, 'branch', 'create', 'side'); cli(A, 'switch', 'side'); writeFileSync(path.join(A, 's.txt'), 'side\n'); cli(A, 'commit', '-m', 'Side add'); cli(A, 'switch', 'main'); },
-    begin: async () => { await nav('branches'); await page.click('#branches li:has-text("side") button:has-text("Merge into current")'); await page.waitForSelector('#merge-start'); await page.click('#merge-start'); },
+    begin: async () => { await nav('branches'); await pick(page, '#branches li:has-text("side")', 'Merge'); await page.waitForSelector('#merge-start'); await page.click('#merge-start'); },
     verify: async () => { assert(existsSync(path.join(A, 's.txt'))); },
   });
   await elsewhere('create a branch', {
@@ -228,12 +229,20 @@ try {
   });
   await elsewhere('switch branch', {
     cmd: 'switch', prepare: () => cli(A, 'branch', 'create', 'other'),
-    begin: async () => { await nav('branches'); await page.click('#branches li:has-text("other") button:has-text("Switch")'); },
+    begin: async () => { await nav('branches'); await pick(page, '#branches li:has-text("other")', 'Switch'); },
     verify: async () => { assert(/\*\s*other|other\s*\*|current.*other/i.test(cli(A, 'branch', 'list')) || cli(A, 'log', '--json').length > 0, cli(A, 'branch', 'list')); assert(/\*\s*other/.test(cli(A, 'branch', 'list')), cli(A, 'branch', 'list')); },
   });
   await elsewhere('add a review comment', {
     cmd: 'review', prepare: () => cli(A, 'keys', 'generate'), // reviews are signed
-    begin: async () => { await selectVersion('A base'); await page.fill('#rmsg', 'ok from A'); await page.click('[data-verdict="comment"]'); },
+    begin: async () => {
+      await selectVersion('A base'); await pickBtn(page, '#v-actions', 'Add comment');
+      await page.waitForSelector('#nm-dlg[open]'); await page.fill('#nm-name', 'ok from A');
+      await page.click('#nm-dlg button[value=ok]');
+      // The dialog stays modal until the reply. Dismiss it after dispatch so Home is reachable while the write is pending.
+      await page.waitForFunction(() => window.__slow.hits > 0);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#nm-dlg', { state: 'hidden' });
+    },
     verify: async () => { assert(cli(A, 'review', 'list').includes('ok from A'), cli(A, 'review', 'list')); },
   });
   await elsewhere('retention', {
@@ -243,12 +252,12 @@ try {
   });
   await elsewhere('lock a file', {
     cmd: 'lock',
-    begin: async () => { await selectFile('A base', 'a.txt'); await page.click('#lock'); },
+    begin: async () => { await selectFile('A base', 'a.txt'); await pickBtn(page, '#f-actions', 'Lock'); },
     verify: async () => { assert(cli(A, 'locks').includes('a.txt'), cli(A, 'locks')); },
   });
   await elsewhere('unlock a file', {
     cmd: 'unlock', prepare: () => cli(A, 'lock', 'a.txt'),
-    begin: async () => { await selectFile('A base', 'a.txt'); await page.click('#unlock'); },
+    begin: async () => { await selectFile('A base', 'a.txt'); await pickBtn(page, '#f-actions', 'Unlock'); },
     verify: async () => { assert(!cli(A, 'locks').includes('a.txt'), cli(A, 'locks')); },
   });
 
@@ -262,23 +271,27 @@ try {
     await page.click('#timeline li button:has-text("A two")');
     await page.waitForSelector('#v-error:not([hidden])');
     assert((await page.textContent('#v-error-text')).includes('injected failure'));
-    for (const id of ['v-revert', 'v-pick', 'v-amend', 'v-amend-save']) assert(await page.isDisabled(`#${id}`), `${id} enabled although nothing is known`);
+    for (const id of ['v-actions', 'v-amend-save']) assert(await page.isDisabled(`#${id}`), `${id} enabled although nothing is known`);
     await page.evaluate(() => { window.__slow.fail = null; });
     await page.click('#v-error-retry');
     await page.waitForSelector('#v-error', { state: 'hidden' });
-    await page.waitForFunction(() => !document.querySelector('#v-revert').disabled);
+    await page.waitForFunction(() => !document.querySelector('#v-actions').disabled);
     assert.equal(await page.textContent('#selected'), 'A two');
   });
   await step('error in timeline: the version is known, so Revert works; the rest says why it cannot', async () => {
     await page.evaluate(() => { window.__slow.fail = (a) => a.cmd === 'timeline'; });
     await page.click('#timeline li button:has-text("A two")');
     await page.waitForSelector('#v-error:not([hidden])');
-    assert(await page.isEnabled('#v-revert'), 'revert should be possible for a version that exists');
+    assert(await page.isEnabled('#v-actions'), 'the list of a version that exists should open');
+    await openBtn(page, '#v-actions');
+    const ents = await entries(page), by = (t) => ents.find((e) => e.text.includes(t));
+    assert(!by('Revert this version').off && by('Copy this change').off && by('Edit last message').off, 'the entries that need more facts say why they are grey: ' + JSON.stringify(ents));
+    await close(page);
     assert(await page.isDisabled('#v-amend-save'));
     await page.evaluate(() => { window.__slow.fail = null; });
     await page.click('#v-error-retry');
     await page.waitForSelector('#v-error', { state: 'hidden' });
-    assert(await page.isEnabled('#v-revert'));
+    assert(await page.isEnabled('#v-actions'));
   });
   await step('error in diff or history: restore buttons stay valid, the reason and Try again are shown', async () => {
     await page.click('#timeline li button:has-text("A two")');
@@ -286,7 +299,10 @@ try {
     await page.evaluate(() => { window.__slow.fail = (a) => a.cmd === 'diff' || a.cmd === 'history'; });
     await page.click('#files li button:has-text("a.txt")');
     await page.waitForSelector('#f-error:not([hidden])');
-    assert(await page.isEnabled('#copy') && await page.isEnabled('#replace'), 'restore of a listed file is still possible');
+    assert(await page.isEnabled('#f-actions'), 'restore of a listed file is still possible');
+    await openBtn(page, '#f-actions');
+    assert((await entries(page)).filter((e) => /Save a copy|Go back/.test(e.text) && !e.off).length === 2, 'the restore entries are not usable');
+    await close(page);
     await page.evaluate(() => { window.__slow.fail = null; });
     await page.click('#f-error-retry');
     await page.waitForSelector('#f-error', { state: 'hidden' });

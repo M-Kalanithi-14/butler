@@ -498,6 +498,10 @@ impl Repo {
             })?;
             self.enforce_readonly();
             warnings.extend(self.take_skipped());
+            self.audit_done(
+                "merge",
+                json!({"branch": shown, "outcome": "fast-forward", "from": ours.to_hex(), "to": theirs.to_hex()}),
+            )?;
             return Ok(res(
                 "fast-forward",
                 Some(theirs.to_hex()),

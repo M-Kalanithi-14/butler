@@ -24,6 +24,8 @@ $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
 $mit = Join-Path $root 'LICENSE-MIT'
 $apache = Join-Path $root 'LICENSE-APACHE'
+$notices = Join-Path $root 'Butler-THIRD-PARTY.txt'
+if (-not (Test-Path -LiteralPath $notices -PathType Leaf)) { throw 'Run python .github/notices.py --download Butler before building the installer.' }
 
 # One text for the licence page: both licences of the repository, unchanged (UTF-16 with a mark, which NSIS reads for sure).
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("butler-licence-" + [guid]::NewGuid().ToString('N') + '.txt')
@@ -38,6 +40,7 @@ try {
         "/DVERSION=$Version", "/DOUTFILE=$Out", "/DBUTLER_EXE=$Exe",
         "/DICON=$(Join-Path $root 'assets\icon\butler.ico')",
         "/DWELCOME_BMP=$(Join-Path $PSScriptRoot 'welcome.bmp')",
+        "/DNOTICES=$notices",
         "/DLICENSE_PAGE=$tmp", "/DLICENSE_MIT=$mit", "/DLICENSE_APACHE=$apache",
         (Join-Path $PSScriptRoot 'butler.nsi')
     )

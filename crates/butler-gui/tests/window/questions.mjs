@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { pick, pickBtn } from './menu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_EXE || path.resolve(here, '../../src-tauri/target/release/butler-desktop.exe');
@@ -129,9 +130,9 @@ try {
       await page.click('#timeline > li > button >> nth=-1');
       await page.waitForSelector('#files button');
       await page.click('#files button:has-text("a.txt")');
-      await page.waitForSelector('#replace:visible');
-      await page.waitForFunction(() => !document.getElementById('replace').disabled);
-      await page.click('#replace');
+      await page.waitForSelector('#f-actions:visible');
+      await page.waitForFunction(() => !document.getElementById('f-actions').disabled);
+      await pickBtn(page, '#f-actions', 'Go back to this version');
     };
     await asked(go);
     assert.equal(rd('a.txt'), 'unsaved work\n');
@@ -141,7 +142,7 @@ try {
   });
   await step('Q2 revert: no leaves the history, yes makes one new version', async () => {
     const n = logCount();
-    const go = async () => { await nav('versions'); await page.click('#timeline li button:has-text("Second")'); await page.waitForSelector('#version-actions:not([hidden])'); await page.waitForFunction(() => !document.getElementById('v-revert').disabled); await page.click('#v-revert'); };
+    const go = async () => { await nav('versions'); await page.click('#timeline li button:has-text("Second")'); await page.waitForSelector('#version-actions:not([hidden])'); await page.waitForFunction(() => !document.getElementById('v-actions').disabled); await pickBtn(page, '#v-actions', 'Revert this version'); };
     await asked(go);
     assert.equal(logCount(), n);
     await asked(go, { yes: true });
@@ -155,8 +156,8 @@ try {
       await nav('versions');
       await page.click('#timeline > li > button >> nth=0');
       await page.waitForSelector('#version-actions:not([hidden])');
-      await page.waitForFunction(() => !document.getElementById('v-amend').disabled);
-      await page.click('#v-amend');
+      await page.waitForFunction(() => !document.getElementById('v-actions').disabled);
+      await pickBtn(page, '#v-actions', 'Edit last message');
       await page.fill('#v-amend-msg', 'Better words');
       await page.click('#v-amend-save');
     };
@@ -168,7 +169,7 @@ try {
   await step('Q4 delete a stash: no keeps it, yes deletes it once', async () => {
     wr('b.txt', 'stash me\n');
     cli(Q, 'stash', 'push', '-m', 'to drop');
-    const go = async () => { await nav('changes'); await page.waitForSelector('#stashes li:has-text("to drop")'); await page.click('#stashes li:has-text("to drop") button:has-text("Delete")'); };
+    const go = async () => { await nav('changes'); await page.waitForSelector('#stashes li:has-text("to drop")'); await pick(page, '#stashes li:has-text("to drop")', 'Delete'); };
     await openFolder(Q);
     await asked(go);
     assert(cli(Q, 'stash', 'list').includes('to drop'));
@@ -179,9 +180,9 @@ try {
     const n = logCount(), before = snap();
     for (const kind of ['throw', 'undefined']) {
       await nav('versions'); await page.click('#timeline li button >> nth=0'); await page.waitForSelector('#version-actions:not([hidden])');
-      await page.waitForFunction(() => !document.getElementById('v-revert').disabled);
+      await page.waitForFunction(() => !document.getElementById('v-actions').disabled);
       await stub(kind);
-      await page.click('#v-revert');
+      await pickBtn(page, '#v-actions', 'Revert this version');
       await page.waitForFunction(() => window.__c === 1, null, { timeout: 8000 });
       await sleep(1500);
       assert.equal(logCount(), n, kind); assert.equal(snap(), before, kind); assert.equal(await busy(), 0, kind);
@@ -196,14 +197,14 @@ try {
   cli(Q, 'commit', '-m', 'Main work');
   await openFolder(Q);
   await nav('branches');
-  await page.click('#branches li:has-text("draft") button:has-text("Merge into current")');
+  await pick(page, '#branches li:has-text("draft")', 'Merge');
   await page.waitForSelector('#merge-files li:has-text("a.txt")');
   await page.click('#merge-start');
   await page.waitForFunction(() => document.querySelectorAll('#merge-conflicts li').length === 2);
   await step('Q5 keep theirs: no keeps the conflict, yes resolves it once', async () => {
     await page.click('#merge-conflicts li:has-text("a.txt") button');
     await page.waitForSelector('#merge-side:not([hidden])');
-    const go = () => page.click('#keep-theirs');
+    const go = () => pickBtn(page, '#merge-actions', 'Keep theirs');
     await asked(go);
     assert.equal(await page.locator('#merge-conflicts li').count(), 2);
     await asked(go, { yes: true });
@@ -221,7 +222,7 @@ try {
   await step('Q7 carry the changes to another branch: no keeps the branch and the file, yes switches once', async () => {
     wr('k.txt', 'carry me\n');
     await openFolder(Q);
-    const go = async () => { await nav('branches'); await page.click('#branches li:has-text("draft") button:has-text("Switch")'); };
+    const go = async () => { await nav('branches'); await pick(page, '#branches li:has-text("draft")', 'Switch'); };
     await asked(go);
     assert.equal(cli(Q, 'branch', 'list').split('\n').find((l) => l.includes('*') || l.includes('current')).includes('main'), true, 'the branch changed after no');
     await asked(go, { yes: true });
@@ -258,13 +259,13 @@ try {
     await page.waitForSelector('#clean:not([hidden])', { timeout: 12000 });
   });
   await step('(c) the buttons for a file show only when a file is chosen', async () => {
-    const vis = () => page.evaluate(() => ['copy', 'replace', 'lock', 'unlock', 'blame'].filter((i) => document.getElementById(i).getClientRects().length > 0));
+    const vis = () => page.evaluate(() => ['f-actions'].filter((i) => document.getElementById(i).getClientRects().length > 0));
     wr('c.txt', 'one\n');
     await page.waitForSelector('#status li:has-text("c.txt")', { timeout: 12000 });
     assert.deepEqual(await vis(), [], 'buttons without a chosen file');
     await page.click('#status li button:has-text("c.txt")');
     await page.waitForSelector('#file-actions:not([hidden])');
-    assert((await vis()).length >= 3, 'no buttons with a chosen file');
+    assert.equal((await vis()).length, 1, 'no Actions button with a chosen file');
     cli(Q, 'commit', '-m', 'C file'); // the chosen file is saved elsewhere: it is not chosen any more
     await page.waitForFunction(() => document.getElementById('file-actions').hidden, null, { timeout: 12000 });
     assert.deepEqual(await vis(), []);
@@ -389,7 +390,7 @@ try {
   const wrapInvoke = () => page.evaluate(() => {
     const old = window.__TAURI__, inv = old.core.invoke.bind(old.core);
     window.__st = { calls: 0, delay: 0, per: {}, delayCmd: {}, once: 0 };
-    window.__TAURI__ = { ...old, core: { ...old.core, invoke: async (c, a) => {
+    window.__TAURI__ = { ...old, dialog: old.dialog, core: { ...old.core, invoke: async (c, a) => {
       const r = inv(c, a); r.catch(() => {});
       if (c === 'call') {
         window.__st.per[a.cmd] = (window.__st.per[a.cmd] || 0) + 1;

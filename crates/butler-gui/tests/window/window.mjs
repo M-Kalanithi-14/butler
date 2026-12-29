@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { scan, focusRatio } from './contrast.mjs';
 import { docx, png } from './fixtures.mjs';
+import { pick, pickBtn, openBtn, entries, close } from './menu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_EXE || path.resolve(here, '../../src-tauri/target/release/butler-desktop.exe');
@@ -188,7 +189,7 @@ try {
     await page.fill('#bname', 'experiment');
     await page.click('#bcreate');
     await page.waitForSelector('#branches li:has-text("experiment")');
-    await page.click('#branches li:has-text("experiment") button:first-of-type');
+    await pick(page, '#branches li:has-text("experiment")', 'Switch');
     await page.waitForSelector('#branches span[aria-current="true"]:has-text("experiment")');
     await both('branches');
   });
@@ -204,8 +205,13 @@ try {
     // WebView2 over CDP does not emit Playwright 'dialog' events, so stub confirm and count calls
     // async like the dialog plug-in (a synchronous stub hid the data-loss fault in 1.2.1); window.__a is the next answer
     await page.evaluate(() => { window.__c = 0; window.__a = true; window.confirm = async () => { window.__c++; await new Promise((r) => setTimeout(r, 300)); return window.__a; }; });
+    // Navigation reveals the old list before showBranches replaces its rows and closes their menu.
+    await settled();
+    const oldRow = await page.$('#branches li');
+    assert(oldRow, 'expected a branch row from the previous visit');
     await nav('branches');
-    await page.click('#branches li:has-text("main") button:first-of-type');
+    await page.waitForFunction(row => !row.isConnected, oldRow);
+    await pick(page, '#branches li:has-text("main")', 'Switch');
     await page.waitForSelector('#branches span[aria-current="true"]:has-text("main")');
     assert.equal(await page.evaluate(() => window.__c), 1, 'no carry confirm');
     assert(readFileSync(path.join(demo, 'budget.csv'), 'utf8').includes('stamps'));
@@ -214,7 +220,7 @@ try {
     const before = readFileSync(path.join(demo, 'budget.csv'));
     await page.evaluate(() => { window.__c = 0; window.__a = false; });
     await nav('branches');
-    await page.click('#branches li:has-text("experiment") button:first-of-type');
+    await pick(page, '#branches li:has-text("experiment")', 'Switch');
     await sleep(1500);
     assert.equal(await page.evaluate(() => window.__c), 1, 'carry question not asked');
     assert(await page.isVisible('#branches span[aria-current="true"]:has-text("main")'), 'branch changed after no');
@@ -228,15 +234,15 @@ try {
     await page.click('#timeline > li > button >> nth=-1');
     await page.waitForSelector('#files button');
     await page.click('#files button:has-text("notes.md")');
-    await page.waitForSelector('#replace:visible');
+    await page.waitForSelector('#f-actions:visible');
     await page.evaluate(() => { window.__c = 0; window.__a = false; });
-    await page.click('#replace');
+    await pickBtn(page, '#f-actions', 'Go back to this version');
     await sleep(1500);
     assert.equal(await page.evaluate(() => window.__c), 1, 'replace question not asked');
     assert(readFileSync(f).equals(before), 'file replaced after no');
     // yes: replaced only after the answer
     await page.evaluate(() => { window.__a = true; });
-    await page.click('#replace');
+    await pickBtn(page, '#f-actions', 'Go back to this version');
     await sleep(1500);
     assert(!readFileSync(f).equals(before), 'file not replaced after yes');
   });
@@ -247,16 +253,17 @@ try {
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await shot('dark');
   });
-  await step('sync buttons disabled', async () => {
+  await step('sync buttons disabled without a shared folder', async () => {
     await nav('changes');
     for (const id of ['push', 'pull']) {
       assert(await page.isDisabled(`#${id}`), `${id} enabled`);
       assert.equal(await page.getAttribute(`#${id}`, 'aria-disabled'), 'true');
     }
   });
-  await step('sync hint shows and Escape hides it', async () => {
+  await step('sync hint shows where to add a folder and Escape hides it', async () => {
     await page.focus('.hint-wrap:has(#push) .hint');
     await page.waitForSelector('#push-tip', { state: 'visible' });
+    assert(/Add a shared folder first/.test(await page.textContent('#push-tip')));
     await both('sync-soon');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#push-tip', { state: 'hidden' });
@@ -355,7 +362,7 @@ try {
     await shot('search');
   });
   await step('who changed this: blame lists the lines', async () => {
-    await page.click('#blame');
+    await pickBtn(page, '#f-actions', 'Who changed');
     await page.waitForSelector('#blame-list li');
     assert((await page.textContent('#blame-list')).includes('gamma'));
     await shot('blame');
@@ -365,7 +372,7 @@ try {
     await page.click('#timeline li button:has-text("Second")');
     await page.waitForSelector('#version-actions:not([hidden])');
     await page.evaluate(() => { window.confirm = async () => { await new Promise((r) => setTimeout(r, 300)); return true; }; });
-    await page.click('#v-revert');
+    await pickBtn(page, '#v-actions', 'Revert this version');
     await sleep(500); // the question is answered after 300 ms, then the step runs
     await settled();
     for (let i = 0; i < 40 && readFileSync(path.join(proj, 'a.txt'), 'utf8').includes('gamma'); i++) await sleep(150);
@@ -379,7 +386,7 @@ try {
     await page.click('#st-push');
     await page.waitForSelector('#stashes li:has-text("wip")');
     assert.equal(readFileSync(path.join(proj, 'a.txt'), 'utf8'), 'alpha\nbeta\n');
-    await page.click('#stashes li:has-text("wip") button:has-text("Restore stashed changes")');
+    await pick(page, '#stashes li:has-text("wip")', 'Restore stashed changes');
     await page.waitForFunction(() => document.querySelectorAll('#stashes li').length === 0);
     assert.equal(readFileSync(path.join(proj, 'a.txt'), 'utf8'), 'wip\n');
     writeFileSync(path.join(proj, 'b.txt'), 'changed\n');
@@ -387,7 +394,7 @@ try {
     await page.click('#st-push');
     await page.waitForSelector('#stashes li:has-text("drop me")');
     await page.evaluate(() => { window.confirm = async () => { await new Promise((r) => setTimeout(r, 300)); return true; }; });
-    await page.click('#stashes li:has-text("drop me") button:has-text("Delete")');
+    await pick(page, '#stashes li:has-text("drop me")', 'Delete');
     await page.waitForFunction(() => document.querySelectorAll('#stashes li').length === 0);
   });
   await step('merge: two-file conflict, keep mine on one and keep theirs on the other, then finish', async () => {
@@ -395,19 +402,19 @@ try {
     await page.fill('#bname', 'draft');
     await page.click('#bcreate');
     await waitSel('#branches li:has-text("draft")');
-    await page.click('#branches li:has-text("draft") button:first-of-type');
+    await pick(page, '#branches li:has-text("draft")', 'Switch');
     await waitSel('#branches span[aria-current="true"]:has-text("draft")');
     writeFileSync(path.join(proj, 'a.txt'), 'alpha\nDRAFT\n');
     writeFileSync(path.join(proj, 'b.txt'), 'one\nDRAFT2\n');
     await saveVersion('Draft work');
     await nav('branches');
-    await page.click('#branches li:has-text("main") button:first-of-type');
+    await pick(page, '#branches li:has-text("main")', 'Switch');
     await waitSel('#branches span[aria-current="true"]:has-text("main")');
     writeFileSync(path.join(proj, 'a.txt'), 'alpha\nMAIN\n');
     writeFileSync(path.join(proj, 'b.txt'), 'one\nMAIN2\n');
     await saveVersion('Main work');
     await nav('branches');
-    await page.click('#branches li:has-text("draft") button:has-text("Merge into current")');
+    await pick(page, '#branches li:has-text("draft")', 'Merge');
     await waitSel('#v-merge:not([hidden])');
     await waitSel('#merge-files li:has-text("a.txt")');
     await page.click('#merge-start');
@@ -418,12 +425,12 @@ try {
     await page.click('#merge-conflicts li button');
     await waitSel('#merge-side:not([hidden])');
     await shot('merge');
-    await page.click('#keep-mine');
+    await pickBtn(page, '#merge-actions', 'Keep mine');
     await page.waitForFunction(() => document.querySelectorAll('#merge-conflicts li').length === 1);
     await page.click('#merge-conflicts li button');
     await waitSel('#merge-side:not([hidden])');
     await page.evaluate(() => { window.confirm = async () => { await new Promise((r) => setTimeout(r, 300)); return true; }; });
-    await page.click('#keep-theirs');
+    await pickBtn(page, '#merge-actions', 'Keep theirs');
     await waitSel('#merge-finish:not([disabled])');
     await page.click('#merge-finish');
     await page.waitForFunction(() => document.querySelector('#v-merge').hidden, null, { timeout: 30000 }).catch(() => {});
@@ -455,17 +462,17 @@ try {
     await page.fill('#bname', 'clash');
     await page.click('#bcreate');
     await waitSel('#branches li:has-text("clash")');
-    await page.click('#branches li:has-text("clash") button:first-of-type');
+    await pick(page, '#branches li:has-text("clash")', 'Switch');
     await waitSel('#branches span[aria-current="true"]:has-text("clash")');
     writeFileSync(path.join(proj, 'a.txt'), 'clash side\n');
     await saveVersion('Clash work');
     await nav('branches');
-    await page.click('#branches li:has-text("main") button:first-of-type');
+    await pick(page, '#branches li:has-text("main")', 'Switch');
     await waitSel('#branches span[aria-current="true"]:has-text("main")');
     writeFileSync(path.join(proj, 'a.txt'), 'main side\n');
     await saveVersion('Main side');
     await nav('branches');
-    await page.click('#branches li:has-text("clash") button:has-text("Merge into current")');
+    await pick(page, '#branches li:has-text("clash")', 'Merge');
     await waitSel('#v-merge:not([hidden])');
     await page.click('#merge-start');
     await page.waitForFunction(() => document.querySelectorAll('#merge-conflicts li').length === 1);
@@ -483,7 +490,7 @@ try {
       await page.waitForSelector('#files li button');
       await page.click('#files li button');
       await page.waitForSelector('#file-actions:not([hidden])');
-      await page.click('#blame');
+      await pickBtn(page, '#f-actions', 'Who changed');
       await page.waitForSelector('#blame-list li');
     },
     branches: async () => { await nav('branches'); },
@@ -503,6 +510,21 @@ try {
       await nav('changes');
       for (const sel of ['#save', '#st-push', '#nav button[data-view="versions"]', '#st-note']) {
         await page.hover(sel);
+        // The whole body is scanned: the previous button can still be fading out.
+        await page.evaluate(async (selector) => {
+          let previous;
+          for (let frame = 0; frame < 300; frame++) {
+            await new Promise(requestAnimationFrame);
+            const colours = [...document.querySelectorAll('button, input[role=switch]')].map(el => {
+              const s = getComputedStyle(el);
+              return [s.color, s.backgroundColor, s.borderTopColor].join('/');
+            }).join('|');
+            if (document.getAnimations().some(a => a instanceof CSSTransition)) previous = undefined;
+            else if (colours === previous) return;
+            else previous = colours;
+          }
+          throw new Error(`Hover colours did not settle: ${selector}`);
+        }, sel);
         const r = await page.evaluate(scan, 'body');
         assert.equal(r.fails.length, 0, `hover ${sel}: ${r.fails.join('; ')}`);
       }
@@ -694,15 +716,18 @@ try {
     await page.waitForFunction(() => $('files').children.length === 3);
     await noErrors();
     assert((await page.textContent('#v-note')).includes('everything in it is new'));
-    assert.equal(await page.isDisabled('#v-revert'), true, 'revert of the first version must be off');
-    await page.waitForFunction(() => document.getElementById('v-revert-hint').textContent.includes('nothing to go back to')); // set after the file list
+    await page.waitForFunction(() => !document.getElementById('v-actions').disabled); // set after the file list
+    await openBtn(page, '#v-actions');
+    const revert = (await entries(page)).find((e) => e.text.includes('Revert this version'));
+    assert(revert.off.includes('nothing to go back to'), 'revert of the first version must be off, with the reason');
+    await close(page);
     for (const [f, want] of [['report.docx', 'Opening paragraph of the report'], ['rows.csv', 'Ann'], ['scan.png', 'data:image/png;base64,']]) {
       await fileBtn(f).click();
       await page.waitForFunction((w) => $('diff').srcdoc.includes(w), want);
       await frames();
       await noErrors();
       assert((await diffText()).includes('added'), `${f} is not shown as added`);
-      assert.equal(await page.isDisabled('#copy'), false);
+      assert.equal(await page.isDisabled('#f-actions'), false);
     }
     assert((await diffText()).includes('32x24'));
   });
@@ -716,9 +741,9 @@ try {
     await fileBtn('rows.csv').click();
     await page.waitForFunction(() => !$('f-note').hidden);
     assert((await page.textContent('#f-note')).includes('removed in this version'));
-    await page.waitForFunction(() => !$('replace').disabled);
+    await page.waitForFunction(() => !$('f-actions').disabled);
     await page.evaluate(() => { window.confirm = async () => { await new Promise((r) => setTimeout(r, 300)); return true; }; });
-    await page.click('#replace');
+    await pickBtn(page, '#f-actions', 'Go back to this version');
     await page.waitForFunction(() => $('notice').textContent.includes('rows.csv'));
     assert(existsSync(path.join(fdir, 'rows.csv')), 'the file did not come back');
     await noErrors();
@@ -770,7 +795,7 @@ try {
       if (ms) { window.__slow.hits++; await new Promise((x) => setTimeout(x, ms)); }
       return r;
     };
-    window.__TAURI__ = { ...old, core: { ...old.core, invoke } };
+    window.__TAURI__ = { ...old, dialog: old.dialog, core: { ...old.core, invoke } };
   });
   await step('stale answers: the newer version selection, its files and its buttons win', async () => {
     await slowInvoke();
@@ -778,15 +803,15 @@ try {
     const A = rows.find((r) => r.message === 'Draft two'), B = rows.find((r) => r.message === 'Draft one');
     await page.evaluate((id) => { window.__slow.rule = (a) => (a.cmd === 'show' && a.args.rev === id ? 2000 : 0); }, A.id);
     await page.click(`#timeline button[data-id="${A.id}"]`);
-    assert(await page.isDisabled('#v-revert'), 'revert is enabled while the version loads');
+    assert(await page.isDisabled('#v-actions'), 'the list of the version is open to use while the version loads');
     await page.click(`#timeline button[data-id="${B.id}"]`);
     await sleep(3000); // the slow answer for A has arrived by now
     assert(await page.evaluate(() => window.__slow.hits) > 0, 'the answer was not delayed');
-    const r = await page.evaluate(() => ({ rev: state.rev, sel: $('selected').textContent, files: [...document.querySelectorAll('#files li')].map((l) => l.textContent), off: $('v-revert').disabled }));
+    const r = await page.evaluate(() => ({ rev: state.rev, sel: $('selected').textContent, files: [...document.querySelectorAll('#files li')].map((l) => l.textContent), off: $('v-actions').disabled }));
     assert.equal(r.rev, B.id); assert.equal(r.sel, 'Draft one'); assert(r.files.join().includes('d1.txt') && !r.files.join().includes('d2.txt'), JSON.stringify(r.files));
-    assert.equal(r.off, false, 'revert is still disabled');
+    assert.equal(r.off, false, 'the list is still disabled');
     await page.evaluate(() => { window.confirm = async () => { await new Promise((r) => setTimeout(r, 300)); return true; }; });
-    await page.click('#v-revert');
+    await pickBtn(page, '#v-actions', 'Revert this version');
     await page.waitForFunction(() => state.graph.rows[0].message.includes('Draft one'), null, { timeout: 15000 }).catch(() => {});
     await settled();
     const top = await page.evaluate(() => state.graph.rows[0].message);
@@ -957,8 +982,8 @@ try {
     await page.click(`#timeline button[data-id="${A.id}"]`);
     await page.waitForFunction(() => $('files').children.length >= 1 && !$('files').textContent.includes('d2.txt'));
     await page.click('#files li button');
-    await page.waitForFunction(() => $('diff').srcdoc.length > 0 && !$('copy').disabled);
-    await page.click('#blame');
+    await page.waitForFunction(() => $('diff').srcdoc.length > 0 && !$('f-actions').disabled);
+    await pickBtn(page, '#f-actions', 'Who changed');
     await page.waitForFunction(() => !$('blame-box').hidden);
     let v = await view();
     assert(v.diff && v.blame && v.hist >= 1, 'the file view did not fill: ' + JSON.stringify(v));

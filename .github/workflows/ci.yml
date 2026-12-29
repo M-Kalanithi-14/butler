@@ -16,16 +16,25 @@ jobs:
       # On Linux debug data makes butler very large; the update tests hold many copies of it and used up the memory.
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all --no-fail-fast
       - run: cargo test -p butler-cli --features test-hooks --no-fail-fast
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: taiki-e/install-action@b9f5c0b68ea06743bfdf9a4236854002e4d2e320 # cargo-deny
+        with:
+          tool: cargo-deny
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python .github/test_linux_release.py
+      - name: Check accepted licences and both locked notice lists
+        run: python .github/notices.py --download Butler Alfred
       - run: cargo deny check
       - run: cargo deny --manifest-path crates/butler-gui/src-tauri/Cargo.toml check licenses
   # Installs, updates and uninstalls the real Butler setup on a throw-away runner (SPEC-004 AC-21). Runs only when the
@@ -34,7 +43,7 @@ jobs:
   installer:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Did the installer change?
@@ -42,14 +51,22 @@ jobs:
         shell: bash
         run: |
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
-          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null || git diff --name-only "$base" HEAD | grep -E '^(crates/butler-cli/(windows/|tests/(installer|installer-pages|std-user|win32-ui)\.ps1|src/winenv\.rs|src/update\.rs|src/main\.rs|Cargo\.toml)|Cargo\.(toml|lock)|scripts/release\.ps1|\.github/workflows/ci\.yml)'; then
+          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null || git diff --name-only "$base" HEAD | grep -E '^(crates/butler-cli/(windows/|tests/(installer|installer-pages|std-user|win32-ui)\.ps1|src/winenv\.rs|src/update\.rs|src/main\.rs|Cargo\.toml)|Cargo\.(toml|lock)|\.github/notices\.py|about\.(toml|hbs)|deny\.toml|\.github/workflows/ci\.yml)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.changed.outputs.run == 'true'
-      - uses: Swatinem/rust-cache@v2
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.changed.outputs.run == 'true'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: steps.changed.outputs.run == 'true'
+        with:
+          python-version: '3.12'
+      - run: python .github/notices.py --download Butler
         if: steps.changed.outputs.run == 'true'
       - name: Install NSIS 3.13 (fixed version and checksum)
         if: steps.changed.outputs.run == 'true'
@@ -80,7 +97,7 @@ jobs:
         run: |
           ./crates/butler-cli/windows/build-installer.ps1 -Version 9.9.9 -Exe target/butler-plain.exe -Out "$env:RUNNER_TEMP\pages\Butler_9.9.9_x64-setup.exe" -Makensis $env:NSIS_MAKENSIS
           ./crates/butler-cli/tests/installer-pages.ps1 -Setup "$env:RUNNER_TEMP\pages\Butler_9.9.9_x64-setup.exe" -OutDir "$env:RUNNER_TEMP\pages\png"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && steps.changed.outputs.run == 'true'
         with:
           name: installer-pages

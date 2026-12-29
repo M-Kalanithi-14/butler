@@ -4,7 +4,23 @@ Thanks for helping. Butler is the engine and command line; Alfred is the desktop
 
 ## Set up
 
-Install the Rust toolchain pinned in `rust-toolchain.toml`. For Alfred you also need WebView2 (Windows) or the system web libraries (Linux).
+Install Rust with rustup. `rust-toolchain.toml` follows `stable`, not a fixed compiler version. For Alfred use WebView2 on Windows. On Ubuntu 22.04 or Debian 12, install the build tools and system libraries:
+
+```sh
+sudo apt update
+sudo apt install build-essential pkg-config curl file libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf python3-venv
+```
+
+From the repository root, install the licence checker and the website tools (Python 3.11 or newer). On Windows, activate the environment with `.venv\Scripts\Activate.ps1` instead.
+
+```sh
+cargo install cargo-deny --locked
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install markdown
+```
+
+The update tests use `openssl` on PATH to generate a temporary self-signed certificate for a local HTTPS server. Allow about 2 GB of free memory for `cargo test -p butler-cli --features test-hooks --test update` and 2.8 GB for the Alfred build. See [Build and run](README.md#build-and-run) to put Butler on your PATH.
 
 ```console
 cargo build --all

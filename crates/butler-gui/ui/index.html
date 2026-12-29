@@ -19,6 +19,7 @@
     <button data-view="changes" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg><span data-i18n="status.title">Changes</span></button>
     <button data-view="versions" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span data-i18n="timeline.title">Versions</span></button>
     <button data-view="branches" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg><span data-i18n="nav.branches">Branches</span></button>
+    <button data-view="sync" data-needs-repo><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg><span data-i18n="nav.sync">Shared folders</span></button>
     <button data-view="settings"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg><span data-i18n="nav.settings">Settings</span></button>
     <button data-view="about"><svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span data-i18n="nav.about">About</span></button>
   </nav>
@@ -60,6 +61,8 @@
   </div>
 </div>
 <p id="notice" role="status"></p>
+<ul id="sync-notes" class="meta" role="status" aria-live="polite"></ul>
+<div id="ctx" role="menu" data-i18n-label="ctx.label" hidden></div>
 <p id="closing-note" class="closing-note" role="status" hidden></p>
 <p id="sr-live" class="sr-only" role="status" aria-live="polite"></p>
 
@@ -75,6 +78,18 @@
   <div class="row">
     <button id="open" class="primary" data-i18n="open.button">Open</button>
     <button id="create" data-i18n="create.button">Create repository here</button>
+  </div>
+  <!-- Shared folders: copy a shared folder to this computer (SPEC-011 FR-5) -->
+  <div class="card" id="copy-card">
+    <h3 data-i18n="sync.copy.title">Copy a shared folder to this computer</h3>
+    <p class="hint-text" data-i18n="sync.copy.hint">Use this when somebody sent versions to a shared folder and you want the whole project on this computer.</p>
+    <div class="field"><label for="copy-from" data-i18n="sync.copy.from">Shared folder (the source)</label>
+    <div class="row"><input id="copy-from" type="text" size="40" autocomplete="off"><button id="copy-from-browse" data-i18n="welcome.browse">Choose folder...</button></div></div>
+    <div class="field"><label for="copy-to" data-i18n="sync.copy.to">New project folder (empty or new)</label>
+    <div class="row"><input id="copy-to" type="text" size="40" autocomplete="off"><button id="copy-to-browse" data-i18n="welcome.browse">Choose folder...</button></div></div>
+    <div class="row"><button id="copy-go" class="primary" data-i18n="sync.copy.go">Copy</button></div>
+    <p id="copy-status" role="status"></p>
+    <p id="copy-error" class="error" role="alert" hidden></p>
   </div>
   <h3 data-i18n="welcome.recent">Recent folders</h3>
   <ul id="recent" class="list"></ul>
@@ -94,8 +109,8 @@
     </div>
     <div class="row">
       <button id="save" class="primary" data-i18n="commit.button">Save a version</button>
-      <span class="hint-wrap"><button id="push" disabled aria-disabled="true" aria-describedby="push-tip" data-i18n="sync.push">Send (push)</button><button type="button" class="hint" aria-describedby="push-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About remote sync" aria-label="About remote sync">?</button><span id="push-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
-      <span class="hint-wrap"><button id="pull" disabled aria-disabled="true" aria-describedby="pull-tip" data-i18n="sync.pull">Get (pull)</button><button type="button" class="hint" aria-describedby="pull-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About remote sync" aria-label="About remote sync">?</button><span id="pull-tip" role="tooltip" class="tip" data-i18n="sync.soon">Remote sync is coming in a later version.</span></span>
+      <span class="hint-wrap"><button id="push" disabled aria-disabled="true" aria-describedby="push-tip" data-i18n="sync.push">Send (push)</button><button type="button" class="hint" aria-describedby="push-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About shared folders" aria-label="About shared folders">?</button><span id="push-tip" role="tooltip" class="tip">Add a shared folder first: open Shared folders in the menu.</span></span>
+      <span class="hint-wrap"><button id="pull" disabled aria-disabled="true" aria-describedby="pull-tip" data-i18n="sync.pull">Get (pull)</button><button type="button" class="hint" aria-describedby="pull-tip" data-i18n-label="sync.hint" data-i18n-title="sync.hint" title="About shared folders" aria-label="About shared folders">?</button><span id="pull-tip" role="tooltip" class="tip">Add a shared folder first: open Shared folders in the menu.</span></span>
     </div>
     <h3 data-i18n="stash.title">Stashed changes</h3>
     <p class="hint-text" data-i18n="stash.hint">Set your working changes aside and bring them back later. Stashes stay on this computer and are never sent.</p>
@@ -144,28 +159,22 @@
     <div id="v-error" class="row load-error" role="alert" hidden><span id="v-error-text"></span><button id="v-error-retry" data-i18n="load.retry">Try again</button></div>
     <div id="version-actions" class="row" hidden>
       <p class="hint-text" data-i18n="version.hint">Actions for the version you selected.</p>
-      <button id="v-revert" data-tour="version-revert" data-i18n="version.revert">Revert this version</button>
-      <button id="v-pick" data-tour="version-pick" data-i18n="version.pick" hidden>Copy this change to the current branch</button>
-      <button id="v-amend" data-tour="version-amend" data-i18n="version.amend">Edit last message</button>
-      <p id="v-revert-hint" class="meta" data-i18n="version.revert_hint">Makes a new version that undoes this one. Nothing is deleted.</p>
-      <p class="meta" data-i18n="version.amend_hint">Changes the message of the latest version. Pushed, reviewed or signed versions cannot be changed.</p>
+      <button id="v-actions" aria-haspopup="menu" aria-expanded="false" data-i18n="act.button">Actions</button>
+      <ul id="v-names" class="list" data-i18n-label="vname.names" aria-label="Names on this version"></ul>
       <div id="v-amend-box" class="row" hidden>
         <label for="v-amend-msg" data-i18n="version.amend_label">New message</label>
         <input id="v-amend-msg" type="text" autocomplete="off" data-tour="version-amend-msg">
         <button id="v-amend-save" class="primary" data-tour="version-amend-save" data-i18n="version.amend_save">Save message</button>
       </div>
+      <details id="version-folders" hidden>
+        <summary data-i18n="restore.folders">Folders in this version</summary>
+        <ul id="saved-folders" class="list"></ul>
+      </details>
     </div>
+    <p id="crate-working" class="meta" role="status" aria-live="polite"></p>
     <h3 data-i18n="review.title">Reviews</h3>
     <p id="reviews-empty" class="empty callout" data-i18n="review.empty">No reviews yet.</p>
     <ul id="reviews" class="list"></ul>
-    <div id="review-actions" class="row" hidden>
-      <label for="rmsg" data-i18n="review.message">Message</label>
-      <input id="rmsg" type="text">
-      <button data-verdict="request" data-i18n="review.request">Ask for review</button>
-      <button data-verdict="approve" data-i18n="review.approve">Approve</button>
-      <button data-verdict="comment" data-i18n="review.comment">Add comment</button>
-      <button data-verdict="changes" data-i18n="review.changes">Ask for changes</button>
-    </div>
     <div id="autosaves-box">
       <h3 id="as-heading" tabindex="-1" data-i18n="autosaves.title">Autosaves</h3>
       <div id="autosaves-intro">
@@ -180,11 +189,7 @@
         <p id="as-detail-sum" class="meta"></p>
         <p id="as-detail-note" class="hint-text" data-i18n="autosaves.no_base" hidden>Nothing earlier to compare with.</p>
         <div class="row" id="as-actions">
-          <button id="as-look" data-i18n="autosaves.look">See the changes</button>
-          <button id="as-bring" data-i18n="autosaves.bring">Bring back these files</button>
-          <button id="as-copy" data-i18n="autosaves.copy">Save a copy to another folder</button>
-          <button id="as-version" data-i18n="autosaves.version">Save as a version</button>
-          <button id="as-delete" data-i18n="autosaves.delete">Delete</button>
+          <button id="as-menu" aria-haspopup="menu" aria-expanded="false" data-i18n="act.button">Actions</button>
           <button id="as-close" class="quiet" data-i18n="autosaves.close">Close</button>
         </div>
         <div id="as-panel" role="group" aria-labelledby="as-panel-title" hidden>
@@ -219,11 +224,7 @@
     <p id="v-note" class="meta" role="status" hidden></p>
     <p id="f-note" class="meta" role="status" hidden></p>
     <div id="file-actions" class="row" hidden>
-      <button id="copy" data-i18n="restore.copy">Save a copy of this version</button>
-      <button id="replace" data-i18n="restore.replace">Go back to this version (replace)</button>
-      <button id="lock" data-i18n="lock.button">Lock</button>
-      <button id="unlock" data-i18n="unlock.button">Unlock</button>
-      <button id="blame" data-tour="blame" data-i18n="blame.button">Who changed this?</button>
+      <button id="f-actions" aria-haspopup="menu" aria-expanded="false" data-i18n="act.button">Actions</button>
     </div>
     <div id="f-error" class="row load-error" role="alert" hidden><span id="f-error-text"></span><button id="f-error-retry" data-i18n="load.retry">Try again</button></div>
     <p id="files-empty" class="empty callout" data-i18n="files.empty">Select a version to list its files.</p>
@@ -274,9 +275,7 @@
           <figure><figcaption data-i18n="merge.theirs">Other branch</figcaption><iframe id="side-theirs" title="Other branch" data-i18n-title="merge.theirs" sandbox=""></iframe></figure>
         </div>
         <div class="row">
-          <button id="keep-mine" data-tour="merge-keep-mine" data-i18n="merge.keep_mine">Keep mine</button>
-          <button id="keep-theirs" data-tour="merge-keep-theirs" data-i18n="merge.keep_theirs">Keep theirs</button>
-          <button id="mark-resolved" data-tour="merge-mark" data-i18n="merge.mark">Edit and mark resolved</button>
+          <button id="merge-actions" aria-haspopup="menu" aria-expanded="false" data-i18n="act.button">Actions</button>
         </div>
         <p class="meta" data-i18n="merge.mark_hint">Edit the file in its folder, remove the markers, then press this button.</p>
       </div>
@@ -290,6 +289,17 @@
   </section>
 </main>
 
+<section id="v-sync" data-view="sync" class="view" aria-labelledby="h-sync">
+  <h2 id="h-sync" tabindex="-1" data-i18n="sync.title">Shared folders</h2>
+  <p class="hint-text" data-i18n="sync.intro">A shared folder is a folder on a USB drive, on a network drive, or a folder that a cloud program keeps the same on several computers.</p>
+  <p class="hint-text" data-i18n="sync.what">Send puts the versions of the branch you are on into the folder.</p>
+  <p class="hint-text warn-box" data-i18n="sync.trust">Careful: get only from shared folders of people you trust.</p>
+  <div class="row"><button id="sync-add" class="primary" data-i18n="sync.add">Add a shared folder...</button></div>
+  <p id="sync-warn" class="warn-box" role="status" hidden></p>
+  <h3 id="sync-list-title" data-i18n="sync.list">Shared folders of this project</h3>
+  <p id="sync-empty" class="empty callout" data-i18n="sync.empty" hidden>No shared folder yet.</p>
+  <ul id="sync-list" class="list" aria-labelledby="sync-list-title"></ul>
+</section>
 <section id="v-settings" data-view="settings" class="view" aria-labelledby="h-set">
   <h2 id="h-set" data-i18n="settings.title">Settings</h2>
   <p class="hint-text" data-i18n="settings.hint">Choose how Alfred looks and stays up to date.</p>
@@ -314,6 +324,23 @@
       <div class="field"><label for="aemail" data-i18n="settings.email">Author e-mail</label>
       <input id="aemail" type="text" autocomplete="off"></div>
       <div class="row"><button id="ssave" class="primary" data-i18n="settings.save">Save settings</button></div>
+    </div>
+  </div>
+  <div class="card" id="ign-card">
+    <h3 data-i18n="ign.title">Files that are never saved</h3>
+    <p class="hint-text" data-i18n="ign.hint">One rule per line.</p>
+    <div class="form">
+      <p id="ign-norepo" class="hint-text" data-i18n="ign.norepo" hidden>Open a folder to see its rules.</p>
+      <p id="ign-link" class="error" role="alert" data-i18n="ign.link" hidden>The rules file is a link.</p>
+      <div class="field"><label for="ign-text" data-i18n="ign.rules">Rules</label>
+      <textarea id="ign-text" rows="8" spellcheck="false" autocomplete="off" aria-describedby="ign-error"></textarea></div>
+      <div class="row"><button id="ign-save" class="primary" data-i18n="ign.save">Save rules</button>
+      <button id="ign-reload" data-i18n="ign.reload">Load the rules again</button></div>
+      <p id="ign-status" role="status"></p>
+      <p id="ign-error" class="error" role="alert" hidden></p>
+      <p class="meta" id="ign-list-title" data-i18n="ign.list">Files that are ignored now</p>
+      <p id="ign-none" class="empty" data-i18n="ign.none" hidden>No file or folder is ignored now.</p>
+      <ul id="ign-list" class="list" aria-labelledby="ign-list-title"></ul>
     </div>
   </div>
   <div class="card" id="update-card">
@@ -390,6 +417,50 @@
       <ul id="ret-list" class="list"></ul>
     </div>
   </div>
+  <!-- Project care (SPEC-011 FR-6, FR-8, FR-9): check, free disk space, Git export and locks. -->
+  <div class="card" id="care-card">
+    <h3 data-i18n="care.title">Project care</h3>
+    <p class="hint-text" data-i18n="care.hint">Check that your saved versions are whole, free disk space, or make a copy of the project in another form.</p>
+    <div class="form">
+      <p id="care-norepo" class="hint-text" data-i18n="care.norepo" hidden>Open a folder to look after its project.</p>
+      <p id="care-working" class="meta" role="status" aria-live="polite"></p>
+      <section id="care-check" aria-labelledby="care-check-h">
+        <h4 id="care-check-h" data-i18n="care.check.title">Check this project (fsck)</h4>
+        <p class="hint-text" data-i18n="care.check.hint">Looks at the saved versions.</p>
+        <p class="hint-text" id="care-quick-hint" data-i18n="care.check.quick_hint">Quick check.</p>
+        <p class="hint-text" id="care-full-hint" data-i18n="care.check.full_hint">Full check.</p>
+        <div class="row">
+          <button id="care-quick" aria-describedby="care-quick-hint" data-i18n="care.check.quick">Quick check</button>
+          <button id="care-full" aria-describedby="care-full-hint" data-i18n="care.check.full">Full check</button>
+        </div>
+        <p id="care-check-result" role="status"></p>
+        <ul id="care-check-list" class="list"></ul>
+        <p id="care-check-help" class="hint-text" data-i18n="care.check.help" hidden>What you can do.</p>
+      </section>
+      <section id="care-gc" aria-labelledby="care-gc-h">
+        <h4 id="care-gc-h" data-i18n="care.gc.title">Free disk space (gc)</h4>
+        <p class="hint-text" data-i18n="care.gc.hint">Packs the stored data.</p>
+        <p id="care-gc-off" class="hint-text" hidden></p>
+        <div class="row"><button id="care-gc-go" data-i18n="care.gc.button">Free disk space</button></div>
+        <p id="care-gc-result" role="status"></p>
+        <p id="care-gc-lost" class="hint-text" hidden></p>
+      </section>
+      <section id="care-git" aria-labelledby="care-git-h">
+        <h4 id="care-git-h" data-i18n="care.git.title">Export as a Git repository</h4>
+        <p class="hint-text" data-i18n="care.git.hint">Makes a new Git repository.</p>
+        <div class="field"><label for="care-git-to" data-i18n="care.git.to">New or empty folder for the Git repository</label>
+        <div class="row"><input id="care-git-to" type="text" autocomplete="off"><button id="care-git-browse" data-i18n="autosaves.choose">Choose folder...</button></div></div>
+        <div class="row"><button id="care-git-go" data-i18n="care.git.button">Export as a Git repository</button></div>
+        <p id="care-git-result" role="status"></p>
+      </section>
+      <section id="care-locks" aria-labelledby="locks-h" hidden>
+        <h4 id="locks-h" data-i18n="locks.title">Locks</h4>
+        <p id="locks-hint" class="hint-text" role="status"></p>
+        <button id="locks-retry" data-i18n="load.retry" hidden>Try again</button>
+        <ul id="locks-list" class="list"></ul>
+      </section>
+    </div>
+  </div>
   <div class="card" id="help-card">
     <h3 data-i18n="help.title">Help</h3>
     <p class="hint-text" data-i18n="tour.again_hint">Walk through the main buttons again.</p>
@@ -428,6 +499,37 @@
       <button value="ok" class="primary" data-i18n="commit.save">Save</button>
       <button value="cancel" formnovalidate data-i18n="commit.cancel">Cancel</button>
     </div>
+  </form>
+</dialog>
+<dialog id="nm-dlg" aria-labelledby="nm-title">
+  <form id="nm-form" method="dialog" novalidate>
+    <h2 id="nm-title"></h2>
+    <p id="nm-intro" class="hint-text"></p>
+    <label for="nm-name" id="nm-label"></label>
+    <input id="nm-name" type="text" autocomplete="off" aria-describedby="nm-error">
+    <div id="nm-extra" class="form">
+      <label for="nm-msg" data-i18n="nm.message">Message (optional)</label>
+      <input id="nm-msg" type="text" autocomplete="off">
+      <fieldset><legend data-i18n="nm.kind">Kind of name</legend>
+        <label class="inline"><input type="radio" name="nm-kind" value="milestone" checked> <span data-i18n="nm.milestone">Milestone</span></label>
+        <span class="meta" data-i18n="nm.milestone_hint">An important point.</span>
+        <label class="inline"><input type="radio" name="nm-kind" value="tag"> <span data-i18n="nm.tag">Tag</span></label>
+        <span class="meta" data-i18n="nm.tag_hint">A simple label.</span>
+      </fieldset>
+    </div>
+    <p id="nm-error" class="error" role="alert" hidden></p>
+    <div class="row">
+      <button value="ok" class="primary" data-i18n="commit.save">Save</button>
+      <button value="cancel" formnovalidate data-i18n="commit.cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="sync-dlg" aria-labelledby="sync-dlg-title">
+  <form method="dialog">
+    <h2 id="sync-dlg-title" data-i18n="sync.choose.title">Which shared folder?</h2>
+    <p id="sync-dlg-what" class="hint-text"></p>
+    <div id="sync-dlg-list" class="form"></div>
+    <div class="row"><button value="cancel" formnovalidate data-i18n="commit.cancel">Cancel</button></div>
   </form>
 </dialog>
 <dialog id="lang-dlg" aria-labelledby="lang-dlg-title">

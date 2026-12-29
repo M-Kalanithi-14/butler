@@ -374,6 +374,10 @@ impl Repo {
             Ok((id, c.message, c.time))
         })?;
         self.enforce_readonly();
+        self.audit_done(
+            "stash push",
+            json!({"stash": id.to_hex(), "message": message}),
+        )?;
         drop(lock);
         Ok(StashInfo {
             index: 0,
@@ -424,6 +428,7 @@ impl Repo {
             m.notes = notes;
             return Ok(m);
         }
+        self.audit_done("stash pop", json!({"stash": id.to_hex()}))?;
         drop(lock);
         Ok(MergeResult {
             outcome: "applied",

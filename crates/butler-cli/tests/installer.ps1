@@ -201,6 +201,7 @@ try {
     $n0 = [EnvListener]::Count
     Check ((Run-Setup $setupNew @('/S', '/ALLUSERS')) -eq 0) 'setup exit code 0'
     Check (Test-Path (Join-Path $systemDir 'butler.exe')) 'butler.exe is in Program Files'
+    Check ((Get-Item (Join-Path $systemDir 'Butler-THIRD-PARTY.txt')).Length -gt 0) 'third-party notices are installed'
     $after = Get-RawPath 'system'
     Check ($after.Kind -eq 'ExpandString') 'PATH value type is kept (REG_EXPAND_SZ)'
     $lastTest = ($before.Value -split ';' | Where-Object { $_ -like '%SystemRoot%\ButlerTest\*' } | Select-Object -Last 1)

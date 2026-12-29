@@ -70,7 +70,7 @@ try {
   await step('first start shows step 1 of M, the popover is a dialog with Back disabled', async () => {
     await waitCount(/^Step 1 of \d+$/);
     M = Number((await count()).match(/of (\d+)/)[1]);
-    assert.equal(M, 18, 'all steps are counted before a folder is open');
+    assert.equal(M, 24, 'all steps are counted before a folder is open');
     assert.equal(await page.getAttribute('.tour-pop', 'role'), 'dialog');
     assert.equal(await page.getAttribute('.tour-pop', 'aria-modal'), 'true');
     assert(await page.isDisabled('#tour-back'));
@@ -147,7 +147,7 @@ try {
     await waitCount(new RegExp(`^Step 1 of ${M}$`));
   });
   await step('the 9 folder-free steps end with Go to Folders: closes to Folders, saves the next step, nothing shows after a restart', async () => {
-    for (let n = 1; n < 9; n++) { await page.click('#tour-next'); await waitCount(new RegExp(`^Step ${n + 1} of 18$`)); }
+    for (let n = 1; n < 9; n++) { await page.click('#tour-next'); await waitCount(new RegExp(`^Step ${n + 1} of 24$`)); }
     assert.equal(await page.textContent('#tour-next'), 'Go to Folders');
     assert((await page.textContent('#tour-note')).includes('continues'));
     await page.click('#tour-next');
@@ -157,10 +157,10 @@ try {
     await restart();
     await noTour();
   });
-  await step('creating the first folder resumes the tour by itself at step 10 (of 18: the count does not drop in a repository without versions); Esc keeps it there across a restart', async () => {
+  await step('creating the first folder resumes the tour by itself at step 10 (of 24: the count does not drop in a repository without versions); Esc keeps it there across a restart', async () => {
     await page.fill('#path', demo);
     await page.click('#create');
-    await waitCount(/^Step 10 of 18$/);
+    await waitCount(/^Step 10 of 24$/);
     assert.equal(await page.textContent('#tour-title'), 'See what changed');
     await page.keyboard.press('Escape');
     await gone();
@@ -169,7 +169,7 @@ try {
     await noTour();
     await page.fill('#path', demo);
     await page.click('#open'); // recents are not flushed to disk when the app is killed
-    await waitCount(/^Step 10 of 18$/);
+    await waitCount(/^Step 10 of 24$/);
   });
   await step('Skip tour at any time never shows it again', async () => {
     await page.click('#tour-skip');
@@ -194,7 +194,7 @@ try {
     await page.click('#tour-again-settings');
     await waitCount(/^Step 1 of \d+$/);
     M = Number((await count()).match(/of (\d+)/)[1]);
-    assert.equal(M, 18, `expected all 18 steps with a folder and a version open, got ${M}`);
+    assert.equal(M, 24, `expected all 24 steps with a folder and a version open, got ${M}`);
     for (let n = 1; n <= M; n++) {
       await waitCount(new RegExp(`^Step ${n} of ${M}$`)).catch(async (e) => { throw new Error(`step ${n} of ${M} never shown; now "${await page.textContent('#tour-count').catch(() => 'no popover')}" after ${titles.join(' | ')}`); });
       await sleep(250);
@@ -239,9 +239,9 @@ try {
   await step('About > Show the tour again; the popover follows a smaller window', async () => {
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 1 of 18$/);
+    await waitCount(/^Step 1 of 24$/);
     await page.click('#tour-next'); // create repository button
-    await waitCount(/^Step 2 of 18$/);
+    await waitCount(/^Step 2 of 24$/);
     const target = () => page.evaluate(() => { const t = document.querySelector('#create').getBoundingClientRect(), r = document.querySelector('.tour-ring').getBoundingClientRect(); return [t.left - r.left, t.top - r.top, r.width - t.width, r.height - t.height]; });
     const a = await target();
     await page.setViewportSize({ width: 760, height: 560 });
@@ -253,12 +253,12 @@ try {
     await page.setViewportSize({ width: 1100, height: 720 });
   });
   await step('translated: Hindi and Tamil step counters', async () => {
-    for (const [code, re] of [['hi', /^18 में से चरण 2$/], ['ta', /^18 இல் படி 2$/]]) {
+    for (const [code, re] of [['hi', /^24 में से चरण 2$/], ['ta', /^24 இல் படி 2$/]]) {
       await page.selectOption('#lang', code);
       await page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#tour-count').textContent.trim()), re.source, { timeout: 5000 });
     }
     await page.selectOption('#lang', 'en');
-    await waitCount(/^Step 2 of 18$/);
+    await waitCount(/^Step 2 of 24$/);
   });
   for (const theme of ['light', 'dark', 'oled']) {
     await step(`tour popover contrast AA in ${theme}`, async () => {
@@ -272,12 +272,12 @@ try {
   }
   await step('double-click on Next moves exactly one step', async () => {
     await page.evaluate(() => applyTheme('light'));
-    await waitCount(/^Step 2 of 18$/);
+    await waitCount(/^Step 2 of 24$/);
     await page.dblclick('#tour-next');
     await sleep(1500);
-    await waitCount(/^Step 3 of 18$/);
+    await waitCount(/^Step 3 of 24$/);
     await page.click('#tour-back');
-    await waitCount(/^Step 2 of 18$/);
+    await waitCount(/^Step 2 of 24$/);
   });
   await step('Esc right after Next closes the tour and leaves the screen it started from', async () => {
     await page.evaluate(() => { document.querySelector('#tour-next').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
@@ -298,45 +298,45 @@ try {
   await step('the ring follows the step when its screen is changed under it', async () => {
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 1 of 18$/);
+    await waitCount(/^Step 1 of 24$/);
     await page.evaluate(() => showView('settings'));
     await sleep(1200);
-    await waitCount(/^Step 1 of 18$/);
+    await waitCount(/^Step 1 of 24$/);
     const ok = await page.evaluate(() => { const t = document.querySelector('#open-row').getBoundingClientRect(), r = document.querySelector('.tour-ring').getBoundingClientRect(); return t.width > 0 && Math.abs(t.left - r.left) < 12 && Math.abs(t.top - r.top) < 12; });
     assert(ok, 'ring is not on the open-folder row');
   });
-  await step('a hidden step without a fallback is passed over and M stays 18', async () => {
+  await step('a hidden step without a fallback is passed over and M stays 24', async () => {
     await page.click('#tour-skip');
     await gone();
     await page.evaluate(() => document.querySelectorAll('.feedback').forEach((a) => { a.hidden = true; })); // step 9 has nothing to show
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 1 of 18$/);
-    for (let n = 2; n <= 8; n++) { await page.click('#tour-next'); await waitCount(new RegExp(`^Step ${n} of 18$`)); }
+    await waitCount(/^Step 1 of 24$/);
+    for (let n = 2; n <= 8; n++) { await page.click('#tour-next'); await waitCount(new RegExp(`^Step ${n} of 24$`)); }
     await page.click('#tour-next'); // 8 -> 10: step 9 is passed over, the count does not change
-    await waitCount(/^Step 10 of 18$/);
+    await waitCount(/^Step 10 of 24$/);
     await page.click('#tour-back');
-    await waitCount(/^Step 8 of 18$/);
+    await waitCount(/^Step 8 of 24$/);
   });
-  await step('a hidden last step: Finish is on the last step that can be shown, M stays 18', async () => {
+  await step('a hidden last step: Finish is on the last step that can be shown, M stays 24', async () => {
     await page.click('#tour-skip');
     await gone();
-    await page.evaluate(() => { document.querySelector('#branches').hidden = true; }); // step 18 can never be shown
+    await page.evaluate(() => { document.querySelector('#branches').hidden = true; }); // step 24 can never be shown
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 1 of 18$/);
-    for (let i = 0; i < 20 && (await page.textContent('#tour-next')) !== 'Finish'; i++) { await page.click('#tour-next'); await sleep(500); }
-    assert.equal(await count(), 'Step 17 of 18');
+    await waitCount(/^Step 1 of 24$/);
+    for (let i = 0; i < 24 && (await page.textContent('#tour-next')) !== 'Finish'; i++) { await page.click('#tour-next'); await sleep(500); }
+    assert.equal(await count(), 'Step 23 of 24');
     await page.click('#tour-next');
     await gone();
     await savedIs('done');
     await page.evaluate(() => { document.querySelector('#branches').hidden = false; });
   });
-  await step('a hidden first step: the tour starts at step 2 of 18 with Back disabled', async () => {
+  await step('a hidden first step: the tour starts at step 2 of 24 with Back disabled', async () => {
     await page.evaluate(() => { document.querySelector('#open-row').hidden = true; });
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 2 of 18$/);
+    await waitCount(/^Step 2 of 24$/);
     assert(await page.isDisabled('#tour-back'), 'Back is enabled on the first step that can be shown');
     await page.evaluate(() => { document.querySelector('#open-row').hidden = false; });
   });
@@ -350,7 +350,7 @@ try {
   await step('a view that fails to load: the box repaints, stays inside the window, Next moves and Esc closes', async () => {
     await page.click('#nav button[data-view="about"]');
     await page.click('#tour-again-about');
-    await waitCount(/^Step 1 of 18$/);
+    await waitCount(/^Step 1 of 24$/);
     await page.evaluate(() => { window.__realShow = window.showView; window.showView = async (v) => { await window.__realShow(v); throw new Error('stub: the view cannot load'); }; });
     try {
       const seen = new Set([await page.textContent('#tour-title')]);
@@ -374,7 +374,7 @@ try {
         const o = window.__TAURI__;
         if (!o || o.__wrapped) return !!o;
         const inv = o.core.invoke.bind(o.core);
-        window.__TAURI__ = { ...o, __wrapped: true, core: { ...o.core, invoke: (c, a) => (c === 'call' && a.cmd === 'config_get' && !(a.args && a.args.key) ? Promise.reject('stub: settings cannot load') : inv(c, a)) } };
+        window.__TAURI__ = { ...o, dialog: o.dialog, __wrapped: true, core: { ...o.core, invoke: (c, a) => (c === 'call' && a.cmd === 'config_get' && !(a.args && a.args.key) ? Promise.reject('stub: settings cannot load') : inv(c, a)) } };
         return true;
       };
       if (!wrap()) { const t = setInterval(() => { if (wrap()) clearInterval(t); }, 1); }

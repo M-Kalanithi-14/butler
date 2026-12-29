@@ -43,10 +43,7 @@ pub struct Found {
 
 fn checked_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
     let m = std::fs::symlink_metadata(path)?;
-    #[cfg(windows)]
-    let linked = std::os::windows::fs::MetadataExt::file_attributes(&m) & 0x400 != 0; // reparse point
-    #[cfg(not(windows))]
-    let linked = m.is_symlink();
+    let linked = m.file_type().is_symlink(); // also true for a junction, not for a OneDrive folder
     if linked || !(m.is_dir() || m.is_file()) {
         return Err(std::io::Error::other(format!(
             "{} is a link, junction or special file",

@@ -1,0 +1,19 @@
+# Maintainer: Butler project <74541319+M-Kalanithi-14@users.noreply.github.com>
+pkgname=butler-bin
+# The release workflow sets pkgver and sha256sums before generating .SRCINFO.
+pkgver=
+pkgrel=1
+pkgdesc='Version control for documents, spreadsheets and images (binary release)'
+arch=('x86_64')
+url='https://github.com/M-Kalanithi-14/butler'
+license=('MIT OR Apache-2.0')
+provides=("butler=$pkgver")
+conflicts=('butler')
+options=('!strip' '!debug')
+source=("$url/releases/download/v${pkgver}/butler-${pkgver}-linux-x64.tar.gz")
+sha256sums=()
+
+package() {
+    install -Dm755 "butler-${pkgver}-linux-x64" "${pkgdir}/usr/bin/butler"
+    install -Dm644 Butler-THIRD-PARTY.txt "$pkgdir/usr/share/licenses/$pkgname/Butler-THIRD-PARTY.txt"
+}

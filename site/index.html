@@ -232,7 +232,73 @@ modified thesis.docx (docx)
     <p class="eyebrow">Download</p>
     <h2 class="title">Alfred 1.3.1 and Butler 1.2.1 for Windows x64</h2>
     <!-- warnings -->
-    <p class="lede">The installers are not code-signed, so Windows SmartScreen may warn. Compare the SHA-256 below with <code>Get-FileHash &lt;file&gt;</code> in PowerShell before you run a file. On other systems, build from source.</p>
+    <fieldset class="systems">
+    <legend>Choose your operating system</legend>
+    <input type="radio" id="os-win" name="os" checked><label for="os-win">Windows x64</label>
+    <input type="radio" id="os-linux" name="os"><label for="os-linux">Linux x86_64</label>
+    <div class="linux-downloads">
+    <p>Linux downloads start with Butler 1.3.0 and Alfred 1.4.0.<!-- linux-guide --></p>
+    <p><strong>Choose one installation method.</strong> Do not keep a copy from <code>install.sh</code> alongside a repository package. Remove the old copy before switching.</p>
+    <details class="upd oneline">
+      <summary><span class="v">Install for everyone with APT, DNF or Zypper</span></summary>
+      <ul>
+        <li><strong>Check the signing key first.</strong> In an empty folder, download the public key and show its fingerprint.
+          <div class="hash"><code id="repo-key">curl -fsSLo butler-archive-keyring.asc https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc &amp;&amp; gpg --show-keys --with-fingerprint butler-archive-keyring.asc</code><button type="button" class="copy" data-copy="repo-key" aria-label="Copy the command to check the repository key" hidden>Copy</button></div>
+          <p>Stop if the command fails, more than one key appears or the fingerprint differs from <code>C045 C2FA 7D6B AAA2 8231 5FF6 7A54 8B97 9CE6 BBB1</code>. Check it again if asked to trust a key.</p>
+          Stay in the same folder and use the commands for your system. After the final <code>install</code>, use these package names:<br>
+          Butler only: <code>butler</code><br>
+          Alfred only: <code>alfred-butler</code><br>
+          Both: <code>butler alfred-butler</code>
+        </li>
+        <li><strong>Debian, Ubuntu or Mint (APT)</strong>
+          <div class="hash"><code id="repo-apt">sudo install -Dm644 butler-archive-keyring.asc /etc/apt/keyrings/butler-archive-keyring.asc &amp;&amp; echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/butler-archive-keyring.asc] https://m-kalanithi-14.github.io/butler/repo/apt stable main' | sudo tee /etc/apt/sources.list.d/butler.list &amp;&amp; sudo apt update &amp;&amp; sudo apt install butler alfred-butler</code><button type="button" class="copy" data-copy="repo-apt" aria-label="Copy the APT setup and install command" hidden>Copy</button></div>
+        </li>
+        <li><strong>Fedora and openSUSE (RPM).</strong> Download the repository settings and read them before installing.
+          <div class="hash"><code id="repo-rpm">curl -fsSLo butler.repo https://m-kalanithi-14.github.io/butler/repo/butler.repo &amp;&amp; cat butler.repo</code><button type="button" class="copy" data-copy="repo-rpm" aria-label="Copy the command to check the RPM repository settings" hidden>Copy</button></div>
+          <p>Stop if the file differs from these lines. Both package and repository signature checks must be on.</p>
+          <div class="hash"><code>[butler]
+name=Butler and Alfred
+baseurl=https://m-kalanithi-14.github.io/butler/repo/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://m-kalanithi-14.github.io/butler/repo/butler-archive-keyring.asc</code></div>
+        </li>
+        <li><strong>Fedora (DNF)</strong>
+          <div class="hash"><code id="repo-dnf">sudo rpm --import butler-archive-keyring.asc &amp;&amp; sudo install -m644 butler.repo /etc/yum.repos.d/butler.repo &amp;&amp; sudo dnf install butler alfred-butler</code><button type="button" class="copy" data-copy="repo-dnf" aria-label="Copy the DNF setup and install command" hidden>Copy</button></div>
+        </li>
+        <li><strong>openSUSE (Zypper)</strong>
+          <div class="hash"><code id="repo-zypper">sudo rpm --import butler-archive-keyring.asc &amp;&amp; sudo install -m644 butler.repo /etc/zypp/repos.d/butler.repo &amp;&amp; sudo zypper refresh butler &amp;&amp; sudo zypper install butler alfred-butler</code><button type="button" class="copy" data-copy="repo-zypper" aria-label="Copy the Zypper setup and install command" hidden>Copy</button></div>
+        </li>
+        <li><strong>Check and update.</strong> Run <code>butler --version</code>. Your package manager handles updates. <code>butler update</code> shows the command and leaves the installed file alone.</li>
+      </ul>
+    </details>
+    <details class="upd oneline">
+      <summary><span class="v">Remove Linux packages or the repository</span></summary>
+      <ul>
+        <li><strong>Remove both programs.</strong> Your projects, saved versions and settings stay. Use the command for your system:<br>
+          APT: <code>sudo apt remove butler alfred-butler</code><br>
+          DNF: <code>sudo dnf remove butler alfred-butler</code><br>
+          Zypper: <code>sudo zypper remove butler alfred-butler</code>
+        </li>
+        <li><strong>Remove the repository.</strong> This stops updates from this source and leaves installed programs in place. On Fedora and openSUSE, RPM keeps the imported key.</li>
+        <li>Debian, Ubuntu or Mint (APT)
+          <div class="hash"><code id="remove-repo-apt">sudo rm -f /etc/apt/sources.list.d/butler.list /etc/apt/keyrings/butler-archive-keyring.asc &amp;&amp; sudo apt update</code><button type="button" class="copy" data-copy="remove-repo-apt" aria-label="Copy the command to remove the APT repository" hidden>Copy</button></div>
+        </li>
+        <li>Fedora (DNF)
+          <div class="hash"><code id="remove-repo-dnf">sudo rm -f /etc/yum.repos.d/butler.repo</code><button type="button" class="copy" data-copy="remove-repo-dnf" aria-label="Copy the command to remove the DNF repository" hidden>Copy</button></div>
+        </li>
+        <li>openSUSE (Zypper)
+          <div class="hash"><code id="remove-repo-zypper">sudo zypper removerepo butler</code><button type="button" class="copy" data-copy="remove-repo-zypper" aria-label="Copy the command to remove the Zypper repository" hidden>Copy</button></div>
+        </li>
+      </ul>
+    </details>
+    <p>For your account only, use <code>install.sh</code> without <code>sudo</code>. Then run <code>butler install alfred</code> to add the window. For individual downloads, choose a <code>.deb</code> or <code>.rpm</code>, or make the Alfred AppImage executable and open it.</p>
+    <p>Arch Linux packages (AUR) and a Homebrew tap for Butler on Linux are planned. Neither is available yet.</p>
+    <!-- linux-files -->
+    </div>
+    <div class="windows-downloads">
+    <p class="lede">The installers are not code-signed, so Windows SmartScreen may warn. Compare the SHA-256 below with <code>Get-FileHash &lt;file&gt;</code> in PowerShell before you run a file.</p>
     <div class="actions">
       <a class="btn btn-primary" href="https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64-setup.exe">Download Alfred</a>
     </div>
@@ -262,13 +328,15 @@ modified thesis.docx (docx)
       <a href="docs/releases.html">All releases and their guides</a>
       <a class="gh" href="https://github.com/M-Kalanithi-14/butler" aria-label="Source on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
     </p>
+    </div>
+    </fieldset>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
     <span>Butler 1.2.1 and Alfred 1.3.1 · MIT OR Apache-2.0 · &copy; 2026 MK</span>
-    <nav aria-label="Footer"><a href="docs/">Guide</a><a href="file-types/">File types</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a><a href="docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/blob/main/docs/FORMAT.md">On-disk format</a><a class="gh" href="https://github.com/M-Kalanithi-14/butler" aria-label="Source on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="star" href="https://github.com/M-Kalanithi-14/butler" aria-label="Star on GitHub" title="Star Butler on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.4l-5.87 3.18 1.12-6.54-4.75-4.63 6.56-.95z"/></svg>Star</a></nav>
+    <nav aria-label="Footer"><!-- notices --><a href="docs/">Guide</a><a href="file-types/">File types</a><a href="https://github.com/M-Kalanithi-14/butler/issues">Issues</a><a href="docs/releases.html">All releases</a><a href="https://github.com/M-Kalanithi-14/butler/blob/main/docs/FORMAT.md">On-disk format</a><a class="gh" href="https://github.com/M-Kalanithi-14/butler" aria-label="Source on GitHub" title="Source on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="star" href="https://github.com/M-Kalanithi-14/butler" aria-label="Star on GitHub" title="Star Butler on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.4l-5.87 3.18 1.12-6.54-4.75-4.63 6.56-.95z"/></svg>Star</a></nav>
   </div>
 </footer>
 <script src="app.js" defer></script>

@@ -31,7 +31,7 @@ const kill = async () => {
 // Answers `shell_status` with `answer` (a value, or an Error to throw) and runs the settings loader again.
 const settings = (answer) => page.evaluate(async (a) => {
   const old = window.__TAURI__, inv = old.core.invoke.bind(old.core);
-  window.__TAURI__ = { ...old, core: { ...old.core, invoke: async (c, x) => {
+  window.__TAURI__ = { ...old, dialog: old.dialog, core: { ...old.core, invoke: async (c, x) => {
     if (c === 'call' && x.cmd === 'shell_status') { if (a.error) throw a.error; return a.value; }
     return inv(c, x);
   } } };

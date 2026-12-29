@@ -1,4 +1,6 @@
 /target
+/Butler-THIRD-PARTY.txt
+/crates/butler-gui/src-tauri/Alfred-THIRD-PARTY.txt
 graphify-out/cache/
 
 /crates/butler-gui/src-tauri/target/
@@ -9,5 +11,7 @@ graphify-out/cache/
 # Owner sample documents (personal, never commit)
 tests/samples/
 node_modules
-.claude/
-.impeccable/
+
+# Generated Debian changelogs (changelog.sh)
+crates/butler-cli/packaging/changelog
+crates/butler-gui/src-tauri/packaging/changelog

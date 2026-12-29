@@ -1,0 +1,12 @@
+# Text files are stored with LF in every setting of git; a shell script needs LF on Windows too.
+* text=auto
+*.sh text eol=lf
+install.sh text eol=lf
+.github/**/*.sh text eol=lf
+.github/**/*.py text eol=lf
+.github/linux/** text eol=lf
+crates/**/packaging/** text eol=lf
+*.repo text eol=lf
+PKGBUILD text eol=lf
+.SRCINFO text eol=lf
+*.desktop text eol=lf

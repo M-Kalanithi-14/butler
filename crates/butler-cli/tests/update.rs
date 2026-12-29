@@ -12,6 +12,8 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// The ending of staged, backup and kept files (as in update.rs).
+const EXT: &str = if cfg!(windows) { ".exe" } else { ".bin" };
 const NEWER: &str = "9.9.9";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -71,13 +73,45 @@ fn hex_sha256(b: &[u8]) -> String {
         .collect()
 }
 
-/// A manifest for `version` whose manifest_signature covers "butler\n<version>\n<sha256>\n".
+/// A manifest for `version`: the Windows entry at the top (its manifest_signature covers
+/// "butler\n<version>\n<sha256>\n") and the Linux entry under platforms.linux-x64 (it covers
+/// "butler-linux-x64\n<version>\n<sha256>\n"), as the release writes it.
 fn manifest(k: &Keys, version: &str, url: &str, sha: &str, exe_sig: &str) -> Vec<u8> {
-    let msig = sign(k, format!("butler\n{version}\n{sha}\n").as_bytes());
+    let entry = |product: &str| {
+        let msig = sign(k, format!("{product}\n{version}\n{sha}\n").as_bytes());
+        format!(
+            r#"{{"version":"{version}","url":"{url}","sha256":"{sha}","signature":"{exe_sig}","manifest_signature":"{msig}"}}"#
+        )
+    };
+    let win = entry("butler");
     format!(
-        r#"{{"version":"{version}","url":"{url}","sha256":"{sha}","signature":"{exe_sig}","manifest_signature":"{msig}"}}"#
+        r#"{},"platforms":{{"linux-x64":{}}}}}"#,
+        &win[..win.len() - 1],
+        entry("butler-linux-x64")
     )
     .into_bytes()
+}
+
+/// What Butler 1.1.0 and 1.2.0 do with a manifest (their `load_manifest`, read from the tags): five fields at the
+/// top, signature over "butler\n<version>\n<sha256>\n", every other field ignored. The new form must still pass.
+#[test]
+fn old_windows_clients_still_read_the_combined_manifest() {
+    let k = keys();
+    let sha = "ab".repeat(32);
+    let v: serde_json::Value =
+        serde_json::from_slice(&manifest(&k, "9.9.9", "https://x.invalid/b.exe", &sha, "s"))
+            .unwrap();
+    let f = |n: &str| v[n].as_str().unwrap().to_string();
+    assert_eq!((f("version"), f("sha256")), ("9.9.9".into(), sha.clone()));
+    assert!(v["platforms"]["linux-x64"].is_object());
+    let pub_text = String::from_utf8(STANDARD.decode(&k.pubkey_b64).unwrap()).unwrap();
+    let pk = minisign::PublicKey::from_base64(pub_text.lines().nth(1).unwrap()).unwrap();
+    let sig = minisign::SignatureBox::from_string(
+        &String::from_utf8(STANDARD.decode(f("manifest_signature")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let text = format!("butler\n{}\n{}\n", f("version"), f("sha256"));
+    minisign::verify(&pk, &sig, Cursor::new(text.as_bytes()), true, false, false).unwrap();
 }
 
 /// A butler command that reads the given manifest, trusts the test key and uses the given user config.
@@ -88,6 +122,13 @@ fn butler(exe: &Path, url: &str, cfg: &Path, k: &Keys) -> Command {
         .env("BUTLER_UPDATE_PUBKEY", &k.pubkey_b64)
         .env("BUTLER_USER_CONFIG", cfg);
     c
+}
+
+fn write_reply(child: &mut std::process::Child, reply: &[u8]) {
+    // Without a terminal the child may decline and close stdin before we write.
+    if let Err(e) = child.stdin.take().unwrap().write_all(reply) {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
 }
 
 fn run(mut c: Command, args: &[&str]) -> Output {
@@ -432,12 +473,18 @@ fn age(p: &Path, minutes: u64) {
 fn old_leftovers_are_swept_but_fresh_files_of_another_run_are_not() {
     let dir = tempfile::tempdir().unwrap();
     let (exe, newb) = copy_exe(dir.path());
-    let old = [".butler-update-1-2.exe", ".butler-backup-1-2.exe"];
-    let fresh = [".butler-update-3-4.exe", ".butler-backup-3-4.exe"];
+    let old = [
+        format!(".butler-update-1-2{EXT}"),
+        format!(".butler-backup-1-2{EXT}"),
+    ];
+    let fresh = [
+        format!(".butler-update-3-4{EXT}"),
+        format!(".butler-backup-3-4{EXT}"),
+    ];
     for n in old.iter().chain(&fresh) {
         std::fs::write(dir.path().join(n), b"x").unwrap();
     }
-    for n in old {
+    for n in &old {
         age(&dir.path().join(n), 11);
     }
     let k = keys();
@@ -449,10 +496,10 @@ fn old_leftovers_are_swept_but_fresh_files_of_another_run_are_not() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    for n in old {
+    for n in &old {
         assert!(!dir.path().join(n).exists(), "{n} should be swept");
     }
-    for n in fresh {
+    for n in &fresh {
         assert!(
             dir.path().join(n).exists(),
             "{n} may belong to a running update"
@@ -624,7 +671,7 @@ fn without_yes_a_no_answer_installs_nothing() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = c.spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"n\n").unwrap();
+    write_reply(&mut child, b"n\n");
     let out = child.wait_with_output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("Not installed."));
     assert_eq!(std::fs::read(&exe).unwrap(), before);
@@ -771,7 +818,7 @@ impl Setup {
         a_command(&self.exe, &self.url, &self.cfg, &self.k, &self.repo)
     }
     fn kept(&self) -> PathBuf {
-        kept_dir(&self.cfg).join(format!("butler-{NEWER}.exe"))
+        kept_dir(&self.cfg).join(format!("butler-{NEWER}{EXT}"))
     }
 }
 
@@ -894,7 +941,7 @@ fn a_changed_or_cut_file_is_refused_and_an_older_one_removed() {
     let dir = kept_dir(&s.cfg);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(s.kept(), &cut).unwrap();
-    std::fs::write(dir.join("butler-0.0.1.exe"), b"old").unwrap();
+    std::fs::write(dir.join(format!("butler-0.0.1{EXT}")), b"old").unwrap();
     a_command(&s.exe, &url, &s.cfg, &s.k, &s.repo);
     wait_for("the failure line", || {
         state_line(&s.cfg).is_some_and(|l| l.contains("could not be prepared"))
@@ -906,7 +953,7 @@ fn a_changed_or_cut_file_is_refused_and_an_older_one_removed() {
     );
     assert!(!s.kept().exists(), "a cut file was kept");
     assert!(
-        !dir.join("butler-0.0.1.exe").exists(),
+        !dir.join(format!("butler-0.0.1{EXT}")).exists(),
         "a kept file of an older version stays"
     );
 }
@@ -953,10 +1000,10 @@ fn an_older_release_is_never_installed() {
     });
     let dir = kept_dir(&s.cfg);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("butler-0.0.1.exe"), &s.newb).unwrap();
+    std::fs::write(dir.join(format!("butler-0.0.1{EXT}")), &s.newb).unwrap();
     a_command(&s.exe, &url, &s.cfg, &s.k, &s.repo);
     wait_for("the old file to go", || {
-        !dir.join("butler-0.0.1.exe").exists()
+        !dir.join(format!("butler-0.0.1{EXT}")).exists()
     });
     thread::sleep(Duration::from_millis(500));
     assert_eq!(std::fs::read(&s.exe).unwrap(), before);
@@ -1099,4 +1146,636 @@ fn the_pipe_test_can_see_a_child_that_holds_the_pipe() {
         t0.elapsed()
     );
     thread::sleep(Duration::from_secs(4));
+}
+
+// ---- Linux (SPEC-007 T-2) --------------------------------------------------------------------------------------------
+
+/// Reached through a link in PATH: the link stays a link, the file is new, mode kept.
+#[cfg(unix)]
+#[test]
+fn update_through_a_link_keeps_the_link_and_the_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (exe, newb) = copy_exe(dir.path());
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let target = real.join("butler");
+    std::fs::rename(&exe, &target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let link = dir.path().join("butler-link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let k = keys();
+    let url = serve_release(&k, &newb, &hex_sha256(&newb), &sign(&k, &newb));
+    let cfg = dir.path().join("user.toml");
+    let out = run(butler(&link, &url, &cfg, &k), &["update", "--yes"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(std::fs::read(&target).unwrap(), newb);
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o750
+    );
+}
+
+/// A folder this user cannot write: nothing changes, the message says what to do. (Root can write anywhere: skipped.)
+#[cfg(unix)]
+#[test]
+fn a_folder_without_write_access_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let (exe, newb) = copy_exe(&bin);
+    let before = std::fs::read(&exe).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let k = keys();
+    let url = serve_release(&k, &newb, &hex_sha256(&newb), &sign(&k, &newb));
+    let cfg = dir.path().join("user.toml");
+    let out = run(butler(&exe, &url, &cfg, &k), &["update", "--yes"]);
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("cannot write to") && err.contains("never uses sudo"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), before);
+    assert_eq!(
+        std::fs::read_dir(&bin).unwrap().count(),
+        1,
+        "nothing left behind"
+    );
+}
+
+/// A manifest that has only the Windows entry: Linux says so clearly and changes nothing.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_manifest_without_an_entry_for_linux_is_said_clearly() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = keys();
+    let sha = "00".repeat(32);
+    let msig = sign(&k, format!("butler\n{NEWER}\n{sha}\n").as_bytes());
+    let body = format!(
+        r#"{{"version":"{NEWER}","url":"https://x.invalid/b.exe","sha256":"{sha}","signature":"","manifest_signature":"{msig}"}}"#
+    );
+    let url = server(Duration::ZERO, |_| {
+        vec![("/butler.json".into(), body.into_bytes())]
+    });
+    let cfg = dir.path().join("user.toml");
+    let exe = Path::new(env!("CARGO_BIN_EXE_butler"));
+    let out = run(butler(exe, &url, &cfg, &k), &["update", "--check"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("no Butler for this system (linux-x64)"),
+        "{err}"
+    );
+}
+
+/// `.github/smoke/linux-update-package-case.sh` supplies a test-hooks Butler and a short
+/// package hint. Check the whole command, since `apt install` alone also matches a local .deb.
+#[test]
+fn a_packaged_copy_is_told_the_command_and_never_replaced() {
+    let (Some(exe), Some(hint)) = (
+        std::env::var_os("BUTLER_PACKAGED_EXE"),
+        std::env::var("BUTLER_PACKAGED_HINT").ok(),
+    ) else {
+        return;
+    };
+    let exe = PathBuf::from(exe);
+    let dir = tempfile::tempdir().unwrap();
+    let before = std::fs::read(&exe).unwrap();
+    let k = keys();
+    let url = serve_release(&k, b"new", &hex_sha256(b"new"), &sign(&k, b"new"));
+    let cfg = dir.path().join("user.toml");
+    let cmd = || {
+        let mut c = butler(&exe, &url, &cfg, &k);
+        // HOME=/ is usual in containers and services, TMPDIR=/usr is a mistake: neither may make /usr/bin look like
+        // "own" files (set for the butler under test only).
+        for (var, key) in [
+            ("HOME", "BUTLER_PACKAGED_HOME"),
+            ("TMPDIR", "BUTLER_PACKAGED_TMPDIR"),
+        ] {
+            if let Ok(v) = std::env::var(key) {
+                c.env(var, v);
+            }
+        }
+        c
+    };
+    if hint == "none" {
+        let out = run(cmd(), &["update", "--check"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("Butler 9.9.9 is available"), "{text}");
+        assert!(!text.contains("package manager"), "{text}");
+        return;
+    }
+    let command = match hint.as_str() {
+        "apt install" => Some("sudo apt update && sudo apt install --only-upgrade butler"),
+        "dnf upgrade" => Some("sudo dnf upgrade butler"),
+        "zypper update" => Some("sudo zypper refresh && sudo zypper update butler"),
+        "managed by the system" => None,
+        full => Some(full),
+    };
+    for args in [
+        &["update", "--yes", "--force"][..],
+        &["update"],
+        &["update", "--check"],
+    ] {
+        let out = run(cmd(), args);
+        assert!(
+            std::fs::read(&exe).unwrap() == before,
+            "{args:?} changed Butler"
+        );
+        // FR-15: known system packages report the upgrade command even with --force.
+        assert_eq!(
+            out.status.success(),
+            command.is_some() || args.contains(&"--check"),
+            "{args:?}"
+        );
+        let text = if out.status.success() {
+            String::from_utf8_lossy(&out.stdout)
+        } else {
+            String::from_utf8_lossy(&out.stderr)
+        };
+        assert!(text.contains("Butler 9.9.9 is available"), "{text}");
+        assert!(text.contains("package manager"), "{text}");
+        assert!(!text.contains("butler update"), "{text}");
+        if let Some(expected) = command {
+            assert!(text.contains(&format!("`{expected}`")), "{text}");
+        } else {
+            assert!(text.contains(&hint), "{hint} not in {text}");
+        }
+    }
+    if let Some(expected) = command {
+        // An alternate package database in the user's environment must not hide the system copy.
+        let mut c = cmd();
+        c.env("DPKG_ADMINDIR", dir.path());
+        let out = run(c, &["--json", "update", "--check"]);
+        assert!(out.status.success());
+        let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(info["command"], expected);
+        assert_eq!(info["latest"], NEWER);
+        assert_eq!(info["installed"], false);
+        assert!(std::fs::read(&exe).unwrap() == before);
+    }
+    // The notice of any other command says the same.
+    let repo = init_repo(dir.path());
+    let out = run(cmd(), &["--repo", repo.to_str().unwrap(), "status"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("package manager"), "{err}");
+}
+
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+mod install_alfred {
+    use super::*;
+    use std::{collections::BTreeMap, fs};
+
+    const OLD: &str = "1.9.0";
+    const NEW: &str = "1.10.0";
+
+    enum Release {
+        Genuine,
+        ChangedBytes,
+        WrongFile,
+        WrongVersion,
+    }
+
+    // Tauri signs each download and its trusted comment. The two platforms have distinct bytes.
+    fn release(k: &Keys, version: &str, kind: Release) -> String {
+        server(Duration::ZERO, |base| {
+            let mut routes = vec![];
+            let mut entry = |os: &str, name: String| {
+                let mut bytes = format!("{os} Alfred {version}").into_bytes();
+                let (file, signed_version) = match kind {
+                    Release::WrongFile => ("butler.exe", version),
+                    Release::WrongVersion => (name.as_str(), OLD),
+                    _ => (name.as_str(), version),
+                };
+                let comment =
+                    format!("timestamp:1798279902\tfile:{file}\tversion:{signed_version}");
+                let sig = minisign::sign(
+                    Some(&k.kp.pk),
+                    &k.kp.sk,
+                    Cursor::new(&bytes),
+                    Some(&comment),
+                    Some("signature from tauri secret key"),
+                )
+                .unwrap();
+                if matches!(kind, Release::ChangedBytes) {
+                    bytes[0] ^= 1;
+                }
+                routes.push((format!("/{name}"), bytes));
+                serde_json::json!({
+                    "url": format!("{base}/{name}"),
+                    "signature": STANDARD.encode(sig.into_string())
+                })
+            };
+            let feed = serde_json::json!({
+                "version": version,
+                "notes": "Test release",
+                "pub_date": "2026-12-26T10:11:43Z",
+                "platforms": {
+                    "windows-x86_64": entry("windows", format!("Alfred_{version}_x64-setup.exe")),
+                    "linux-x86_64": entry("linux", format!("Alfred_{version}_amd64.AppImage"))
+                }
+            });
+            routes.push(("/alfred.json".into(), feed.to_string().into_bytes()));
+            routes
+        })
+    }
+
+    fn command(root: &Path, url: &str, k: &Keys) -> Command {
+        let exe = Path::new(env!("CARGO_BIN_EXE_butler"));
+        let mut c = butler(exe, url, &root.join("user.toml"), k);
+        c.current_dir(root)
+            .env("CI", "1")
+            .env("BUTLER_ALFRED_UPDATE_URL", format!("{url}/alfred.json"))
+            .env("BUTLER_ALFRED_TEST_ROOT", root)
+            .env_remove("BUTLER_ALFRED_TEST_OWNER")
+            .args(["install", "alfred"]);
+        c
+    }
+
+    fn answer(mut c: Command, reply: &[u8]) -> Output {
+        let mut child = c
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        write_reply(&mut child, reply);
+        child.wait_with_output().unwrap()
+    }
+
+    fn message(out: &Output) -> String {
+        format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        )
+    }
+
+    // Include empty directories and menu entries, without following links out of the sandbox.
+    fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut files = BTreeMap::new();
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            let bytes = if kind.is_dir() {
+                files.extend(snapshot(&path));
+                vec![]
+            } else if kind.is_symlink() {
+                fs::read_link(&path)
+                    .unwrap()
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .to_vec()
+            } else {
+                fs::read(&path).unwrap()
+            };
+            files.insert(path, bytes);
+        }
+        files
+    }
+
+    fn installed(root: &Path, version: &str) -> PathBuf {
+        let files = snapshot(root);
+        let expected = format!("{} Alfred {version}", std::env::consts::OS);
+        #[cfg(windows)]
+        assert!(root.join("Alfred.lnk").is_file());
+        #[cfg(target_os = "linux")]
+        let desktop =
+            root.join(".local/share/applications")
+                .join(if root.join("package").exists() {
+                    "alfred-butler-user.desktop"
+                } else {
+                    "alfred-butler.desktop"
+                });
+        #[cfg(target_os = "linux")]
+        {
+            assert!(desktop.is_file());
+            assert!(root
+                .join(".local/share/icons/hicolor/128x128/apps/alfred-butler.png")
+                .is_file());
+        }
+        let (exe, _) = files
+            .iter()
+            .find(|(_, bytes)| bytes.as_slice() == expected.as_bytes())
+            .expect("the verified file for this platform was not installed");
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(exe), 0o755);
+            assert_eq!(mode(&desktop), 0o644);
+            assert_eq!(
+                mode(&root.join(".local/share/icons/hicolor/128x128/apps/alfred-butler.png")),
+                0o644
+            );
+            assert!(
+                files.iter().any(|(path, bytes)| {
+                    path.extension().is_some_and(|ext| ext == "desktop")
+                        && String::from_utf8_lossy(bytes).contains("Name=Alfred")
+                        && String::from_utf8_lossy(bytes).contains("Exec=")
+                }),
+                "missing Alfred menu entry"
+            );
+        }
+        exe.clone()
+    }
+
+    // Seed the older copy through the public command, including its record of the installed version.
+    fn install_old(root: &Path, k: &Keys) {
+        let url = release(k, OLD, Release::Genuine);
+        let out = run(command(root, &url, k), &["--yes"]);
+        let text = message(&out);
+        assert!(out.status.success() && text.contains(OLD), "{text}");
+        assert!(!text.contains("[y/N]"), "{text}");
+        installed(root, OLD);
+    }
+
+    #[test]
+    fn installs_when_missing_upgrades_an_older_copy_and_leaves_a_current_copy_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let k = keys();
+        install_old(root, &k);
+        let url = release(&k, NEW, Release::Genuine);
+        let out = run(command(root, &url, &k), &["--yes"]);
+        let text = message(&out);
+        assert!(
+            out.status.success() && text.contains(OLD) && text.contains(NEW),
+            "{text}"
+        );
+        assert!(!text.contains("[y/N]"), "{text}");
+        let exe = installed(root, NEW);
+
+        // A second install of identical bytes would pass a content check alone.
+        age(&exe, 60);
+        let modified = fs::metadata(&exe).unwrap().modified().unwrap();
+        let before = snapshot(root);
+        let out = run(command(root, &url, &k), &["--yes"]);
+        let text = message(&out).to_ascii_lowercase();
+        assert!(out.status.success() && text.contains(NEW), "{text}");
+        assert!(
+            text.contains("up to date") || text.contains("already"),
+            "{text}"
+        );
+        assert_eq!(snapshot(root), before);
+        let older = release(&k, OLD, Release::Genuine);
+        let out = run(command(root, &older, &k), &["--yes"]);
+        assert!(out.status.success() && message(&out).contains(NEW));
+        assert!(message(&out).contains("newer than the release"));
+        assert_eq!(snapshot(root), before);
+        assert_eq!(fs::metadata(exe).unwrap().modified().unwrap(), modified);
+    }
+
+    #[test]
+    fn saying_no_to_the_install_offer_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let k = keys();
+        let url = release(&k, NEW, Release::Genuine);
+        for reply in [b"n\n".as_slice(), b"y\n", b""] {
+            let out = answer(command(root, &url, &k), reply);
+            let text = message(&out);
+            assert!(!text.contains("[y/N]") && text.contains("--yes"), "{text}");
+            assert!(
+                text.contains(NEW) && text.contains(root.to_str().unwrap()),
+                "{text}"
+            );
+            let text = text.to_ascii_lowercase();
+            assert!(
+                ["bytes", " kb", " kib", " mb", " mib"]
+                    .iter()
+                    .any(|s| text.contains(s)),
+                "{text}"
+            );
+            assert!(
+                text.contains("not installed") || text.contains("cancel"),
+                "{text}"
+            );
+            assert!(snapshot(root).is_empty());
+        }
+    }
+
+    #[test]
+    fn changed_alfred_or_location_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let k = keys();
+        install_old(root, &k);
+        let url = release(&k, NEW, Release::Genuine);
+        let before = snapshot(root);
+        let mut c = command(root, &url, &k);
+        c.env("BUTLER_ALFRED_TEST_CHANGED", "1");
+        let out = run(c, &["--yes"]);
+        assert!(!out.status.success() && message(&out).contains("changed while waiting"));
+        assert_eq!(snapshot(root), before);
+        fs::write(installed(root, OLD), b"modified").unwrap();
+        let before = snapshot(root);
+        let mut c = command(root, &url, &k);
+        c.arg("--from-install-sh");
+        let out = run(c, &["--yes", "--force"]);
+        assert!(!out.status.success() && message(&out).contains("changed since installation"));
+        assert_eq!(snapshot(root), before);
+    }
+
+    #[test]
+    fn package_owners_get_the_upgrade_command_and_no_second_copy() {
+        let k = keys();
+        let url = release(&k, NEW, Release::Genuine);
+        for (owner, hints) in [
+            ("scoop", &["scoop update alfred"][..]),
+            ("winget", &["winget upgrade MK.Alfred"][..]),
+            ("apt", &["apt install"][..]),
+            (
+                "rpm",
+                &[
+                    "dnf install",
+                    "zypper install",
+                    "dnf upgrade",
+                    "zypper update",
+                ][..],
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut c = command(dir.path(), &url, &k);
+            c.env("BUTLER_ALFRED_TEST_OWNER", owner);
+            let text = message(&run(c, &["--yes"]));
+            assert!(
+                hints.iter().any(|hint| text.contains(hint)),
+                "{owner}: {text}"
+            );
+            assert!(snapshot(dir.path()).is_empty(), "{owner}: {text}");
+            let mut c = command(dir.path(), &url, &k);
+            c.env("BUTLER_ALFRED_TEST_OWNER", owner)
+                .arg("--from-install-sh");
+            let out = run(c, &["--yes"]);
+            assert!(out.status.success() && message(&out).contains(owner));
+            assert!(snapshot(dir.path()).is_empty());
+            let mut c = command(dir.path(), &url, &k);
+            let package = dir.path().join("package");
+            fs::create_dir(&package).unwrap();
+            fs::write(package.join("butler-desktop"), b"managed").unwrap();
+            let user = dir.path().join(if cfg!(windows) {
+                "Alfred"
+            } else {
+                ".local/bin"
+            });
+            c.env("BUTLER_ALFRED_TEST_OWNER", owner)
+                .env("PATH", std::env::join_paths([&package, &user]).unwrap());
+            let out = run(c, &["--force", "--yes"]);
+            let text = message(&out);
+            assert!(
+                out.status.success() && text.contains("both") && text.contains("PATH"),
+                "{text}"
+            );
+            assert!(text.contains("package copy comes first"), "{text}");
+            #[cfg(target_os = "linux")]
+            {
+                let apps = dir.path().join(".local/share/applications");
+                assert!(text.contains("Alfred (user copy)"));
+                assert!(!apps.join("alfred-butler.desktop").exists());
+                assert!(fs::read_to_string(apps.join("alfred-butler-user.desktop"))
+                    .unwrap()
+                    .contains("Name=Alfred (user copy)"));
+            }
+            assert_eq!(
+                fs::read(package.join("butler-desktop")).unwrap(),
+                b"managed"
+            );
+            installed(dir.path(), NEW);
+        }
+    }
+
+    #[test]
+    fn self_signed_https_is_a_failure_even_from_install_sh() {
+        use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+        let tls = tempfile::tempdir().unwrap();
+        let generated = Command::new("openssl")
+            .current_dir(tls.path())
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-nodes",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                "key.pem",
+                "-out",
+                "cert.pem",
+            ])
+            .output()
+            .unwrap();
+        assert!(generated.status.success(), "{}", message(&generated));
+        let cert = CertificateDer::from_pem_file(tls.path().join("cert.pem")).unwrap();
+        let key = PrivateKeyDer::from_pem_file(tls.path().join("key.pem")).unwrap();
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut conn = rustls::ServerConnection::new(config.into()).unwrap();
+            conn.complete_io(&mut socket).unwrap_err();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let out = run(
+            command(dir.path(), &url, &keys()),
+            &["--yes", "--from-install-sh"],
+        );
+        let text = message(&out);
+        assert!(!out.status.success(), "{text}");
+        assert!(
+            text.contains("Alfred download failed: secure connection could not be verified"),
+            "{text}"
+        );
+        assert!(snapshot(dir.path()).is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn truncated_body_is_a_failure_even_from_install_sh() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{")
+                .unwrap();
+        });
+        let out = run(
+            command(dir.path(), &url, &keys()),
+            &["--yes", "--from-install-sh"],
+        );
+        server.join().unwrap();
+        let text = message(&out);
+        assert!(
+            !out.status.success() && text.contains("download failed, try again"),
+            "{text}"
+        );
+        assert!(snapshot(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_lost_connection_or_invalid_signature_preserves_the_previous_installation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let k = keys();
+        install_old(root, &k);
+        let before = snapshot(root);
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let unavailable = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let mut c = command(root, &unavailable, &k);
+        c.arg("--from-install-sh");
+        let out = run(c, &["--yes"]);
+        assert!(
+            out.status.success() && message(&out).contains("connection"),
+            "{}",
+            message(&out)
+        );
+        assert_eq!(snapshot(root), before);
+        // Drop the connection without returning any HTTP response.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let offline = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || drop(listener.accept()));
+        for (url, reason) in [
+            (offline, "download failed"),
+            (release(&k, NEW, Release::ChangedBytes), "signature"),
+            (release(&keys(), NEW, Release::Genuine), "signature"),
+            (release(&k, NEW, Release::WrongFile), "file"),
+            (release(&k, NEW, Release::WrongVersion), "version"),
+        ] {
+            let out = run(command(root, &url, &k), &["--yes"]);
+            let text = message(&out).to_ascii_lowercase();
+            assert!(!out.status.success() && text.contains(reason), "{text}");
+            assert_eq!(snapshot(root), before, "{text}");
+        }
+    }
 }

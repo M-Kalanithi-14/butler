@@ -168,3 +168,164 @@ fn the_checker_sees_a_missing_and_an_invented_option() {
     );
     assert!(!real()["commit"].contains("--invented"));
 }
+
+/// SPEC-011 NFR-3: every visible command of `butler` is in this table: `alfred:<call>` (an arm of `dispatch` in
+/// `butler-gui/src/lib.rs`, or a Tauri command `fn <call>(` in `src-tauri/src/main.rs`, as `update_install`), `planned:<FR of SPEC-011>`, or `out:<reason>`. A new command must be added here.
+const PARITY: &[(&str, &str)] = &[
+    ("adapters", "out:works on programs, not on files"),
+    ("adapters list", "out:works on programs, not on files"),
+    ("adapters test", "out:works on programs, not on files"),
+    ("adapters trust", "out:works on programs, not on files"),
+    ("audit", "out:clinical set-up, owner decides"),
+    ("audit verify", "out:clinical set-up, owner decides"),
+    ("autosaves", "alfred:autosaves"),
+    ("autosaves drop", "alfred:autosave_drop"),
+    ("autosaves list", "alfred:autosaves"),
+    ("autosaves restore", "alfred:autosave_restore"),
+    ("autosaves show", "alfred:autosave_show"),
+    ("blame", "alfred:blame"),
+    ("branch", "alfred:branches"),
+    ("branch create", "alfred:branch_create"),
+    ("branch delete", "alfred:branch_delete"),
+    ("branch list", "alfred:branches"),
+    ("branch rename", "alfred:branch_rename"),
+    ("clone", "alfred:clone"),
+    ("commit", "alfred:commit"),
+    ("config", "alfred:config_get"),
+    ("config get", "alfred:config_get"),
+    ("config list", "alfred:config_get"),
+    ("config set", "alfred:config_set"),
+    ("diff", "alfred:diff"),
+    ("export", "alfred:care_export_git"),
+    ("export git", "alfred:care_export_git"),
+    ("export prov", "out:works on commands, not on files"),
+    ("export rocrate", "alfred:care_export_crate"),
+    ("fsck", "alfred:care_fsck"),
+    ("gc", "alfred:care_gc_run"),
+    ("graph", "alfred:graph"),
+    ("init", "alfred:init"),
+    ("install", "out:installs Alfred itself"),
+    ("install alfred", "out:installs Alfred itself"),
+    ("keys", "out:signing set-up, owner decides"),
+    ("keys generate", "out:signing set-up, owner decides"),
+    ("keys show", "out:signing set-up, owner decides"),
+    ("lock", "alfred:lock"),
+    ("locks", "planned:FR-6"),
+    ("log", "alfred:timeline"),
+    ("merge", "alfred:merge"),
+    ("milestone", "alfred:name_version"),
+    ("pick", "alfred:pick"),
+    ("profile", "out:clinical set-up, owner decides"),
+    ("profile show", "out:clinical set-up, owner decides"),
+    ("pull", "alfred:pull"),
+    ("push", "alfred:push"),
+    ("recover", "alfred:recover"),
+    ("remote", "alfred:remote_list"),
+    ("remote add", "alfred:remote_add"),
+    ("remote list", "alfred:remote_list"),
+    ("remote remove", "alfred:remote_remove"),
+    ("rerun", "out:works on commands, not on files"),
+    ("resolve", "alfred:resolve"),
+    ("restore", "alfred:restore"),
+    ("revert", "alfred:revert"),
+    ("review", "alfred:reviews"),
+    ("review approve", "alfred:review"),
+    ("review comment", "alfred:review"),
+    ("review list", "alfred:reviews"),
+    ("review request", "alfred:review"),
+    ("run", "out:works on commands, not on files"),
+    ("search", "alfred:search"),
+    ("shell", "alfred:shell_status"),
+    ("shell install", "alfred:shell_install"),
+    ("shell status", "alfred:shell_status"),
+    ("shell uninstall", "alfred:shell_uninstall"),
+    ("show", "alfred:show"),
+    ("squash-autosave", "alfred:autosave_save_version"),
+    ("stash", "alfred:stash_list"),
+    ("stash drop", "alfred:stash_drop"),
+    ("stash list", "alfred:stash_list"),
+    ("stash pop", "alfred:stash_pop"),
+    ("stash push", "alfred:stash_push"),
+    ("status", "alfred:status"),
+    ("switch", "alfred:switch"),
+    ("tag", "alfred:name_version"),
+    ("unlock", "alfred:unlock"),
+    ("update", "alfred:update_install"),
+    ("verify", "out:signing set-up, owner decides"),
+    ("watch", "alfred:autosave_set"),
+    ("whoami", "alfred:config_get"),
+];
+
+/// Faults of `table` against the commands `real` and the text `dispatch` of Alfred's calls and the text `tauri` of its Tauri commands.
+fn parity_faults(
+    table: &[(&str, &str)],
+    real: &BTreeMap<String, BTreeSet<String>>,
+    dispatch: &str,
+    tauri: &str,
+) -> Vec<String> {
+    let mut faults = vec![];
+    for cmd in real.keys() {
+        match table.iter().filter(|(c, _)| c == cmd).count() {
+            1 => {}
+            0 => faults.push(format!("command `{cmd}` has no entry in PARITY")),
+            _ => faults.push(format!("command `{cmd}` has two entries in PARITY")),
+        }
+    }
+    for (cmd, how) in table {
+        if !real.contains_key(*cmd) {
+            faults.push(format!("PARITY has `{cmd}`, which is not a command"));
+        }
+        match how.split_once(':') {
+            Some(("alfred", call))
+                if !dispatch.contains(&format!("\"{call}\" =>"))
+                    && !tauri.contains(&format!("fn {call}(")) =>
+            {
+                faults.push(format!("`{cmd}`: Alfred has no call `{call}`"))
+            }
+            Some(("planned", fr)) if !fr.starts_with("FR-") => {
+                faults.push(format!("`{cmd}`: `{fr}` is not an FR"))
+            }
+            Some(("out", "")) => faults.push(format!("`{cmd}`: no reason")),
+            Some(("alfred" | "planned" | "out", _)) => {}
+            _ => faults.push(format!(
+                "`{cmd}`: entry `{how}` is not alfred:, planned: or out:"
+            )),
+        }
+    }
+    faults
+}
+
+#[test]
+fn every_command_is_in_the_alfred_parity_table() {
+    let read = |p: &str| {
+        std::fs::read_to_string(format!("{}/../butler-gui/{p}", env!("CARGO_MANIFEST_DIR")))
+            .expect(p)
+            .replace('\r', "") // a Windows checkout can have CRLF line ends
+    };
+    let lib = read("src/lib.rs");
+    let start = lib.find("fn dispatch(").expect("fn dispatch");
+    let dispatch = &lib[start..start + lib[start..].find("\n}\n").expect("end of dispatch")];
+    let faults = parity_faults(PARITY, &real(), dispatch, &read("src-tauri/src/main.rs"));
+    assert!(faults.is_empty(), "parity table:\n{}", faults.join("\n"));
+}
+
+#[test]
+fn the_parity_check_sees_a_missing_extra_and_wrong_entry() {
+    let real = real();
+    let gui = "\"commit\" => {}";
+    let faults = |t: &[(&str, &str)], d: &str, m: &str| parity_faults(t, &real, d, m).join("\n");
+    let without: Vec<_> = PARITY
+        .iter()
+        .copied()
+        .filter(|(c, _)| *c != "tag")
+        .collect();
+    assert!(faults(&without, "", "").contains("`tag` has no entry"));
+    assert!(faults(&[("gone", "out:x")], gui, "").contains("`gone`, which is not"));
+    assert!(faults(&[("commit", "alfred:nope")], gui, "").contains("no call `nope`"));
+    let twice = [("tag", "planned:FR-2"), ("tag", "planned:FR-2")];
+    assert!(faults(&twice, gui, "").contains("`tag` has two entries"));
+    // a call that is only an arm outside `dispatch`, or only a function of the Tauri side, counts only as the latter
+    let other = [("commit", "alfred:save")];
+    assert!(faults(&other, gui, "").contains("no call `save`"));
+    assert!(!faults(&[("commit", "alfred:go")], gui, "async fn go(x)").contains("no call"));
+}

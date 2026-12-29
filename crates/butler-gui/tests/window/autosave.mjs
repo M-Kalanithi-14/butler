@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { pickBtn, openBtn, entries, close } from './menu.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_EXE || path.resolve(here, '../../src-tauri/target/release/butler-desktop.exe');
@@ -116,7 +117,7 @@ try {
   });
   await step('look at the changes in the themed diff view', async () => {
     await rows().first().click();
-    await page.click('#as-look');
+    await pickBtn(page, '#as-menu', 'See the changes');
     await page.frameLocator('#as-diff').locator('body').filter({ hasText: 'Second line' }).waitFor();
     const html = await page.evaluate(() => document.getElementById('as-diff').srcdoc);
     assert(!html.includes('Butler diff</h1>') && !/\+\d+ -\d+ ~\d+/.test(html) && html.includes('changed'), 'the preview shows the Butler heading or its marks');
@@ -128,7 +129,7 @@ try {
   });
   await step('bring back says first what is replaced; the present state is kept as an autosave', async () => {
     writeFileSync(path.join(D, 'notes.md'), 'unsaved words\n');
-    await page.click('#as-bring');
+    await pickBtn(page, '#as-menu', 'Bring back');
     await page.waitForFunction(() => !document.getElementById('as-panel-counts').hidden);
     const counts = await page.textContent('#as-panel-counts');
     assert(/files replaced 1, files put back 0, files removed 0/.test(counts), counts);
@@ -147,7 +148,7 @@ try {
   });
   await step('save a copy to another folder', async () => {
     await rows().first().click();
-    await page.click('#as-copy');
+    await pickBtn(page, '#as-menu', 'Save a copy');
     const out = path.join(base, 'copies');
     await page.fill('#as-to', out);
     await page.click('#as-go');
@@ -157,7 +158,7 @@ try {
   });
   await step('save as a version asks for the message', async () => {
     await rows().first().click();
-    await page.click('#as-version');
+    await pickBtn(page, '#as-menu', 'Save as a version');
     assert.equal(await page.inputValue('#as-msg'), 'Saved from an autosave');
     await page.fill('#as-msg', 'Kept from autosave');
     await page.click('#as-go');
@@ -167,11 +168,11 @@ try {
   await step('delete asks in the page, cancel changes nothing, confirm deletes', async () => {
     const n = count(D);
     await rows().first().click();
-    await page.click('#as-delete');
+    await pickBtn(page, '#as-menu', 'Delete');
     assert((await page.textContent('#as-panel-title')).includes('Delete this autosave'));
     await page.click('#as-cancel');
     assert.equal(count(D), n);
-    await page.click('#as-delete');
+    await pickBtn(page, '#as-menu', 'Delete');
     await page.click('#as-go');
     await page.waitForFunction(() => document.querySelector('#as-result').textContent.includes('was deleted'));
     assert.equal(count(D), n - 1);
@@ -387,8 +388,11 @@ try {
     await nav('versions');
     await page.waitForFunction(() => document.querySelectorAll('#autosaves li button').length === 3);
     await rows().first().click();
-    assert(await page.isHidden('#as-bring') && await page.isHidden('#as-look') && await page.isVisible('#as-delete'));
-    await page.click('#as-delete'); await page.click('#as-go');
+    await openBtn(page, '#as-menu');
+    const ents = await entries(page), by = (t) => ents.find((e) => e.text.includes(t));
+    assert(by('Bring back').off && by('See the changes').off && by('Save a copy').off && !by('Delete').off, JSON.stringify(ents));
+    await close(page);
+    await pickBtn(page, '#as-menu', 'Delete'); await page.click('#as-go');
     await page.waitForFunction(() => document.querySelector('#as-result').textContent.includes('was deleted'));
     assert((await page.textContent('#as-result')).includes('data stays on disk'));
     await page.waitForFunction(() => document.querySelectorAll('#autosaves li button').length === 2);

@@ -1,0 +1,16 @@
+name: Locked third-party notices
+description: Check the licence policy and generate notices for one product
+inputs:
+  product:
+    description: Butler or Alfred
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
+    - shell: bash
+      env:
+        PRODUCT: ${{ inputs.product }}
+      run: python .github/notices.py --download "$PRODUCT"

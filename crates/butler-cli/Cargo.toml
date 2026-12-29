@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
+description = "Version control for documents, spreadsheets and images"
+homepage = "https://m-kalanithi-14.github.io/butler/"
+repository = "https://github.com/M-Kalanithi-14/butler"
 
 [[bin]]
 name = "butler"
@@ -11,10 +14,10 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
-butler-adapters = { version = "1.2.1", path = "../butler-adapters" }
-butler-core = { version = "1.2.1", path = "../butler-core" }
-butler-shell = { version = "1.2.1", path = "../butler-shell" }
-butler-types = { version = "1.2.1", path = "../butler-types" }
+butler-adapters = { version = "1.3.0", path = "../butler-adapters" }
+butler-core = { version = "1.3.0", path = "../butler-core" }
+butler-shell = { version = "1.3.0", path = "../butler-shell" }
+butler-types = { version = "1.3.0", path = "../butler-types" }
 clap = { version = "4.6.10", features = ["derive"] }
 fontdb = { version = "0.24", default-features = false, features = ["fs", "memmap"] }
 harfrust = "0.15"
@@ -23,6 +26,7 @@ minisign-verify = "0.2"
 open = "5"
 png = "0.18"
 resvg = { version = "0.50", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 self-replace = "1"
 serde_json = "1.0.157"
 skrifa = "0.49"
@@ -51,3 +55,36 @@ winresource = "0.1.34"
 
 [features]
 test-hooks = ["butler-core/test-hooks", "butler-shell/test-hooks"]
+
+# Packages: built only in .github/workflows/linux-packages.yml with cargo-deb and cargo-generate-rpm.
+[package.metadata.deb]
+name = "butler"
+maintainer = "M-Kalanithi-14 <74541319+M-Kalanithi-14@users.noreply.github.com>"
+copyright = "2026, Butler contributors"
+extended-description = "Butler keeps the versions of your files: documents, spreadsheets, images, and more. This package installs the butler command."
+section = "vcs"
+priority = "optional"
+# Without $auto dependencies cargo-deb 3.8.0 writes an empty Depends line; the workflow removes it.
+depends = ""
+suggests = "poppler-utils"
+changelog = "packaging/changelog"
+assets = [
+  ["target/release/butler", "usr/bin/", "755"],
+  ["packaging/copyright", "usr/share/doc/butler/copyright", "644"],
+  ["../../Butler-THIRD-PARTY.txt", "usr/share/doc/butler/", "644"],
+  ["../../LICENSE-MIT", "usr/share/doc/butler/", "644"],
+  ["../../LICENSE-APACHE", "usr/share/doc/butler/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "butler"
+summary = "Version control for documents, spreadsheets and images"
+url = "https://m-kalanithi-14.github.io/butler/"
+vendor = "M-Kalanithi-14 <74541319+M-Kalanithi-14@users.noreply.github.com>"
+suggests = { "/usr/bin/pdftotext" = "*" }
+assets = [
+  { source = "target/release/butler", dest = "/usr/bin/butler", mode = "0755" },
+  { source = "../../Butler-THIRD-PARTY.txt", dest = "/usr/share/licenses/butler/Butler-THIRD-PARTY.txt", mode = "0644" },
+  { source = "../../LICENSE-MIT", dest = "/usr/share/licenses/butler/LICENSE-MIT", mode = "0644" },
+  { source = "../../LICENSE-APACHE", dest = "/usr/share/licenses/butler/LICENSE-APACHE", mode = "0644" },
+]

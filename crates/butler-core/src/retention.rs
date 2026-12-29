@@ -62,6 +62,16 @@ pub(crate) struct Chain {
     pub dups: Vec<String>,
 }
 
+/// A frozen retention decision. GC walks the proposed tips and rewritten commits
+/// in memory before it has permission to change even the first ref.
+#[derive(Default)]
+pub(crate) struct RetentionPlan {
+    pub tips: HashMap<String, Option<ObjectId>>,
+    pub commits: HashMap<ObjectId, Commit>,
+    changes: Vec<(Chain, Vec<bool>)>,
+    cache: Option<(Option<i64>, i64)>,
+}
+
 impl Repo {
     /// Days to keep autosaves; `None` when retention is off.
     fn retention_days(&self) -> Result<Option<i64>> {
@@ -350,9 +360,12 @@ impl Repo {
         self.retention_run(lock, apply, now_secs(), true)
     }
 
-    /// `run_retention` that never trusts the due-time cache (`gc`).
-    pub(crate) fn run_retention_full(&self, lock: &RepoLock, apply: bool) -> Result<Retention> {
-        self.retention_run(lock, apply, now_secs(), false)
+    /// GC never trusts the due-time cache. It needs the post-retention roots
+    /// even for a trial, and must apply exactly this plan under the same lock.
+    pub(crate) fn gc_retention(&self, lock: &RepoLock) -> Result<(Retention, RetentionPlan)> {
+        let mut plan = RetentionPlan::default();
+        let result = self.plan_retention(lock, now_secs(), false, &mut plan)?;
+        Ok((result, plan))
     }
 
     #[cfg(test)]
@@ -362,10 +375,25 @@ impl Repo {
 
     pub(crate) fn retention_run(
         &self,
-        _lock: &RepoLock,
+        lock: &RepoLock,
         apply: bool,
         now: i64,
         use_cache: bool,
+    ) -> Result<Retention> {
+        let mut plan = RetentionPlan::default();
+        let mut out = self.plan_retention(lock, now, use_cache, &mut plan)?;
+        if apply {
+            self.apply_retention(lock, plan, &mut out);
+        }
+        Ok(out)
+    }
+
+    fn plan_retention(
+        &self,
+        _lock: &RepoLock,
+        now: i64,
+        use_cache: bool,
+        plan: &mut RetentionPlan,
     ) -> Result<Retention> {
         let mut out = Retention::default();
         if self.is_clinical()? {
@@ -387,20 +415,15 @@ impl Repo {
         {
             return Ok(out);
         }
-        let chains = self.autosave_chains()?;
+        let chains = self.read_autosave_chains(false)?;
         // cheap check: nothing is due unless some autosave is older than the cutoff
-        if !chains
+        let oldest = chains
             .iter()
-            .any(|c| c.commits.iter().any(|(_, x)| x.time < cutoff))
-        {
-            if apply {
-                let oldest = chains
-                    .iter()
-                    .flat_map(|c| &c.commits)
-                    .map(|(_, x)| x.time)
-                    .min();
-                self.write_cache(oldest, now);
-            }
+            .flat_map(|c| &c.commits)
+            .map(|(_, x)| x.time)
+            .min();
+        if oldest.is_none_or(|t| t >= cutoff) {
+            plan.cache = Some((oldest, now));
             return Ok(out);
         }
         let protected = match self.protected_commits() {
@@ -415,9 +438,8 @@ impl Repo {
                 return Ok(out);
             }
         };
-        let who = self.config.user.name.clone();
         let mut oldest_left: Option<i64> = None;
-        for ch in &chains {
+        for ch in chains {
             let keep_upto = ch
                 .commits
                 .iter()
@@ -437,11 +459,41 @@ impl Repo {
             if !gone.iter().any(|g| *g) {
                 continue;
             }
-            // one chain that cannot be finished must not stop the others
+            let tip = Self::rewrite_tip(&ch, &gone, &mut out.removed, |c| {
+                let id = ObjectId::of(TAG_COMMIT, &encode(&c)?);
+                plan.commits.insert(id, c);
+                Ok(id)
+            })?;
+            plan.tips.insert(ch.aref.clone(), tip);
+            for name in &ch.dups {
+                plan.tips.insert(name.clone(), None);
+            }
+            plan.changes.push((ch, gone));
+        }
+        plan.cache = Some((oldest_left, now));
+        Ok(out)
+    }
+
+    /// False if even one ref failed: the proposed graph must then not be used for GC.
+    pub(crate) fn apply_retention(
+        &self,
+        _lock: &RepoLock,
+        plan: RetentionPlan,
+        out: &mut Retention,
+    ) -> bool {
+        let mut complete = true;
+        out.removed.clear();
+        for (ch, gone) in plan.changes {
             let before = out.removed.len();
-            if let Err(e) =
-                self.rewrite_chain(ch, &gone, apply, &who, "retention", &mut out.removed)
-            {
+            if let Err(e) = self.rewrite_chain(
+                &ch,
+                &gone,
+                true,
+                &self.config.user.name,
+                "retention",
+                &mut out.removed,
+            ) {
+                complete = false;
                 out.removed.truncate(before);
                 out.warnings.push(format!(
                     "retention could not finish the autosaves of branch '{}' ({e}); it will try again at the next gc",
@@ -449,23 +501,19 @@ impl Repo {
                 ));
             }
         }
-        if apply {
-            self.write_cache(oldest_left, now);
+        if let Some((oldest, now)) = plan.cache {
+            self.write_cache(oldest, now);
         }
-        Ok(out)
+        complete
     }
 
-    /// Remove the autosaves of `ch` flagged in `gone`; the others are rewritten when their parent goes.
-    /// With `apply` false only `removed` is filled. The caller holds the repository lock.
-    pub(crate) fn rewrite_chain(
-        &self,
+    /// The same parent substitutions for in-memory planning and actual writes.
+    fn rewrite_tip(
         ch: &Chain,
         gone: &[bool],
-        apply: bool,
-        who: &str,
-        cmd: &str,
         removed: &mut Vec<RemovedAutosave>,
-    ) -> Result<()> {
+        mut write: impl FnMut(Commit) -> Result<ObjectId>,
+    ) -> Result<Option<ObjectId>> {
         // old id -> the id that takes its place as a parent (None: no parent left)
         let mut surv: HashMap<ObjectId, Option<ObjectId>> = HashMap::new();
         for (i, (id, c)) in ch.commits.iter().enumerate() {
@@ -487,25 +535,39 @@ impl Repo {
             } else {
                 let mut c2 = c.clone();
                 c2.parents = np.into_iter().collect();
-                let new = if apply {
-                    self.write(TAG_COMMIT, &c2)?.0
-                } else {
-                    *id
-                };
-                surv.insert(*id, Some(new));
+                surv.insert(*id, Some(write(c2)?));
             }
-        }
-        if !apply {
-            return Ok(());
         }
         let last = ch.commits.last().map(|(id, _)| *id).unwrap_or(ch.tip);
         // the newest kept autosave, if any, becomes the new tip; none left means the ref goes
-        match surv
+        Ok(surv
             .get(&last)
             .copied()
             .flatten()
-            .filter(|_| gone.iter().any(|g| !g))
-        {
+            .filter(|_| gone.iter().any(|g| !g)))
+    }
+
+    /// Remove the flagged autosaves. The caller holds the repository lock.
+    pub(crate) fn rewrite_chain(
+        &self,
+        ch: &Chain,
+        gone: &[bool],
+        apply: bool,
+        who: &str,
+        cmd: &str,
+        removed: &mut Vec<RemovedAutosave>,
+    ) -> Result<()> {
+        let tip = Self::rewrite_tip(ch, gone, removed, |c| {
+            if apply {
+                Ok(self.write(TAG_COMMIT, &c)?.0)
+            } else {
+                Ok(ObjectId::of(TAG_COMMIT, &encode(&c)?))
+            }
+        })?;
+        if !apply {
+            return Ok(());
+        }
+        match tip {
             Some(new_tip) if ch.kept && new_tip != ch.tip => {
                 // the name carries the time of the newest autosave and the tip, so the chain gets a new name
                 let t = ch
@@ -688,6 +750,26 @@ mod tests {
             .update_ref(aref, Some(id), new, "T", "test")
             .unwrap();
         new
+    }
+
+    #[test]
+    fn gc_trial_counts_the_rewritten_chain_without_changing_it() {
+        let (t, r) = repo();
+        write(&t, "base\n");
+        r.commit("base", false, &[]).unwrap();
+        let old = autosave(&r, &t, "old\n");
+        rewrite(&r, "refs/autosave/main", old, |c| c.time -= 40 * DAY);
+        let young = autosave(&r, &t, "young\n");
+        let before = r.store.list_loose().unwrap();
+        let trial = r.gc(true).unwrap();
+        assert_eq!(trial.retention.removed.len(), 1);
+        assert_eq!(r.store.list_loose().unwrap(), before);
+        assert_eq!(r.store.read_ref("refs/autosave/main").unwrap(), Some(young));
+        let done = r.gc(false).unwrap();
+        assert_eq!(trial.packed, done.packed);
+        assert_eq!(trial.unreachable_kept_young, done.unreachable_kept_young);
+        assert_eq!(r.autosave_count().unwrap(), 1);
+        assert!(r.fsck(true).unwrap().1.is_empty());
     }
 
     #[test]

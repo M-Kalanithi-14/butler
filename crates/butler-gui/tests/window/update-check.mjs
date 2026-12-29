@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const exe = process.env.ALFRED_DEBUG_EXE || path.resolve(here, '../../src-tauri/target/debug/butler-desktop.exe');
 const profile = mkdtempSync(path.join(tmpdir(), 'alfred-update-profile-'));
 const userCfg = path.join(profile, 'butler-user.toml'); // synthetic author, keeps the real user config untouched
-writeFileSync(userCfg, '[user]\nname = "Demo User"\nemail = "demo@example.com"\n');
+writeFileSync(userCfg, '[user]\nname = "Demo User"\nemail = "demo@example.com"\n[gui]\ntour = "done"\n');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Local manifest in the Tauri static JSON format, offering 9.9.9. The download URL is never fetched (no install).

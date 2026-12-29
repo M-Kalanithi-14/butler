@@ -108,6 +108,23 @@ enum AutosavesCmd {
 }
 
 #[derive(Subcommand)]
+enum InstallCmd {
+    /// Install or update Alfred for this user. Check the release signature first.
+    /// Copies installed by a package manager are left alone.
+    Alfred {
+        // Only for install.sh: refusals exit 0 with this flag.
+        #[arg(long, hide = true)]
+        from_install_sh: bool,
+        /// Install a separate user copy beside a package-managed Alfred.
+        #[arg(long)]
+        force: bool,
+        /// Skip the confirmation question, not the signature check.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum ShellCmd {
     /// Add Butler to the File Explorer right-click menu (Windows, this user only). Example: butler shell install
     Install {
@@ -331,6 +348,11 @@ enum Cmd {
         /// Started by Butler itself for the update choices `download` and `install`.
         #[arg(long, hide = true, value_name = "MODE")]
         background: Option<String>,
+    },
+    /// Install Alfred for Linux or Windows. Example: butler install alfred
+    Install {
+        #[command(subcommand)]
+        action: InstallCmd,
     },
     /// Show changed files. Example: butler status
     Status {
@@ -1134,6 +1156,14 @@ fn run(cli: &Cli, warnings: &mut Vec<String>) -> Result<(Value, String), Error> 
                 update::run(cli.json, *check, *yes, *force, *elevated)?
             }
         }
+        Cmd::Install {
+            action:
+                InstallCmd::Alfred {
+                    yes,
+                    force,
+                    from_install_sh,
+                },
+        } => update::install_alfred::run(cli.json, *yes, *force, *from_install_sh)?,
         Cmd::Path { action } => {
             let r = match action {
                 PathCmd::Add { system, dir } => winenv::path_cmd(true, *system, dir)?,
@@ -2290,7 +2320,7 @@ fn main() {
 
 fn real_main() {
     let cli = Cli::parse();
-    let skip_check = cli.json || matches!(cli.cmd, Cmd::Update { .. });
+    let skip_check = cli.json || matches!(cli.cmd, Cmd::Update { .. } | Cmd::Install { .. });
     let notice = update::start_auto_check(skip_check);
     let mut warnings = vec![];
     let exit_code = match run(&cli, &mut warnings) {

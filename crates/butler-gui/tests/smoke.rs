@@ -1,5 +1,5 @@
 //! M11 A1 (backend part): open a fixture repository, see status, open a docx diff, restore a file copy.
-//! The window itself is not driven here; see docs/STATUS.md.
+//! The window itself is not driven here.
 use butler_gui::call;
 use serde_json::json;
 use std::io::Write;

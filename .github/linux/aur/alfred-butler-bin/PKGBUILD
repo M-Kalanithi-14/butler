@@ -1,0 +1,30 @@
+# Maintainer: Butler project <74541319+M-Kalanithi-14@users.noreply.github.com>
+pkgname=alfred-butler-bin
+# The release workflow sets pkgver and sha256sums before generating .SRCINFO.
+pkgver=
+pkgrel=1
+pkgdesc='Desktop window for Butler (binary release)'
+arch=('x86_64')
+url='https://github.com/M-Kalanithi-14/butler'
+license=('MIT OR Apache-2.0')
+depends=('gtk3' 'webkit2gtk-4.1')
+optdepends=('xdg-utils: open files in other applications')
+provides=("alfred-butler=$pkgver")
+conflicts=('alfred-butler')
+options=('!strip' '!debug')
+source=("$url/releases/download/alfred-v${pkgver}/alfred-butler_${pkgver}_amd64.deb")
+noextract=("alfred-butler_${pkgver}_amd64.deb")
+sha256sums=()
+
+package() {
+    # Unpack the Debian ar archive ourselves. Install only the usr tree.
+    bsdtar -xf "alfred-butler_${pkgver}_amd64.deb"
+    local members
+    members=$(bsdtar -tf data.tar.*)
+    if grep -q '^\./usr/' <<< "$members"; then
+        bsdtar -xf data.tar.* -C "$pkgdir" ./usr
+    else
+        bsdtar -xf data.tar.* -C "$pkgdir" usr
+    fi
+    test -x "$pkgdir/usr/bin/butler-desktop"
+}
