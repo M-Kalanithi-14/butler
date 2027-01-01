@@ -100,23 +100,26 @@ With Alfred too:
 irm https://m-kalanithi-14.github.io/butler/install-alfred.ps1 | iex
 ```
 
-Or get the newest version from the [download part of the website](https://m-kalanithi-14.github.io/butler/#download), or take the files directly. This is Butler 1.2.1 and Alfred 1.3.1:
+Download Butler 1.3.0 and Alfred 1.4.0 from the [website](https://m-kalanithi-14.github.io/butler/#download) or choose a file below.
 
 | File | For |
 | --- | --- |
-| [`Butler_1.2.1_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/Butler_1.2.1_x64-setup.exe) | Butler installer with a window, recommended, Windows x64 |
-| [`butler-1.2.1-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/butler-1.2.1-windows-x64.exe) | The `butler` command line as a plain program, Windows x64 |
-| [`Alfred_1.3.1_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64-setup.exe) | Alfred installer, Windows x64 |
-| [`Alfred_1.3.1_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64_en-US.msi) | Alfred MSI package, Windows x64 |
-| [`SHA256SUMS.txt`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/SHA256SUMS.txt) | Checksums for all files |
+| [`Butler_1.3.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/Butler_1.3.0_x64-setup.exe) | Butler installer with a window, recommended, Windows x64 |
+| [`butler-1.3.0-windows-x64.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/butler-1.3.0-windows-x64.exe) | Plain Butler executable for Scoop, winget and portable use, Windows x64 |
+| [`Alfred_1.4.0_x64-setup.exe`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/Alfred_1.4.0_x64-setup.exe) | Alfred installer, Windows x64 |
+| [`Alfred_1.4.0_x64_en-US.msi`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/Alfred_1.4.0_x64_en-US.msi) | Alfred MSI package used by Scoop, Windows x64 |
+| [`install.sh`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/install.sh) | Butler for your Linux account, with optional Alfred (`sh install.sh --alfred`) |
+| [`butler_1.3.0-1_amd64.deb`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/butler_1.3.0-1_amd64.deb) | Butler for Debian, Ubuntu and Mint |
+| [`alfred-butler_1.4.0_amd64.deb`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/alfred-butler_1.4.0_amd64.deb) | Alfred for Debian, Ubuntu and Mint |
+| [`butler-1.3.0-1.x86_64.rpm`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/butler-1.3.0-1.x86_64.rpm) | Butler for Fedora and openSUSE |
+| [`alfred-butler-1.4.0-1.x86_64.rpm`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/alfred-butler-1.4.0-1.x86_64.rpm) | Alfred for Fedora and openSUSE |
+| [`Alfred_1.4.0_amd64.AppImage`](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/Alfred_1.4.0_amd64.AppImage) | Standalone Alfred for Linux x86_64 |
+| [`butler-1.3.0-linux-x64.tar.gz`](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/butler-1.3.0-linux-x64.tar.gz) | Butler tarball for Linux x86_64 |
+| `SHA256SUMS.txt` ([Butler](https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/SHA256SUMS.txt), [Alfred](https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/SHA256SUMS.txt)) | Checksums for the downloads |
 
-Older versions are archived. Do not use them.
-
-The installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first.
+The Windows installers are not code-signed, so Windows SmartScreen may warn. Check the SHA-256 sum first.
 
 ### Linux x86_64
-
-Linux packages start with Butler 1.3.0 and Alfred 1.4.0. Check that both are on the [release page](https://github.com/M-Kalanithi-14/butler/releases) before using these commands.
 
 For [your account only](docs/guide/install.md#install-for-yourself), download `install.sh` from the Butler release, read it, then run `sh install.sh` without `sudo`. For everyone, use the signed repository below. **Do not keep both copies.** Remove the old copy before switching.
 
@@ -243,7 +246,7 @@ A Cargo workspace under `crates/`: `butler-core` (engine), `butler-store` (objec
 
 ## Status
 
-The newest versions are Butler 1.2.1 and Alfred 1.3.1 (26 December 2026), with downloads for Windows. What changed and the known limits are in `CHANGELOG.md`. For the first Linux versions, see [Install on Linux](docs/guide/install.md#install-on-linux). Still open: the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
+Butler 1.3.0 and Alfred 1.4.0 (1 January 2027) are available for Windows and, for the first time, [Linux](docs/guide/install.md#install-on-linux). Both now record more actions in the clinical audit log. See `CHANGELOG.md` for details. Still open: the usability test of the desktop app and a native-speaker check of the Tamil and Hindi text.
 
 ## Contributing
 
