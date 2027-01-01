@@ -28,7 +28,7 @@ A SHA-256 sum is a short code that belongs to one exact file. If one byte of the
 3. Type this line. Use the name of your own file in place of the example. Press Enter.
 
 ```console
-Get-FileHash .\Butler_1.2.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Butler_1.3.0_x64-setup.exe -Algorithm SHA256
 ```
 
 4. Open `SHA256SUMS.txt` in Notepad. Find the line that ends with the name of your file. Its first part is the code.
@@ -66,7 +66,7 @@ Then check it. See [The terminal in five minutes](terminal.md) if you do not kno
 butler --version
 ```
 
-You should see the name and the number of the version, such as `butler 1.2.1`. If another `butler.exe` is found first on your PATH, the last page of the setup names it. Remove that file, or the old one keeps starting.
+You should see the name and the number of the version, such as `butler 1.3.0`. If another `butler.exe` is found first on your PATH, the last page of the setup names it. Remove that file, or the old one keeps starting.
 
 Run the setup again to repair Butler, or to install a newer version over an older one. If Butler is running, the setup asks you to close it. Choose **Retry**.
 
@@ -95,9 +95,9 @@ irm https://m-kalanithi-14.github.io/butler/install.ps1 | iex
 You see lines like these. The numbers are examples.
 
 ```text
-Downloading Butler 1.2.1 from https://github.com/M-Kalanithi-14/butler/releases/download/v1.2.1/Butler_1.2.1_x64-setup.exe
+Downloading Butler 1.3.0 from https://github.com/M-Kalanithi-14/butler/releases/download/v1.3.0/Butler_1.3.0_x64-setup.exe
 Installing Butler ...
-Butler 1.2.1 is ready in C:\Users\Asha\AppData\Local\Programs\Butler
+Butler 1.3.0 is ready in C:\Users\Asha\AppData\Local\Programs\Butler
 Next: type  butler --help  in this window. To remove it: Windows Settings, Apps, Butler.
 ```
 
@@ -141,7 +141,7 @@ For Butler and Alfred, add `-Alfred` at the end of the third line.
 
 ### Update
 
-Type the same line again. The script installs a newer version. If your version is the newest, it says `Butler 1.2.1 is installed and up to date. It is left as it is.` You can also run `butler update`. See [Update](#update). Close Alfred before you update it.
+Type the same line again. The script installs a newer version. If your version is the newest, it says `Butler 1.3.0 is installed and up to date. It is left as it is.` You can also run `butler update`. See [Update](#update). Close Alfred before you update it.
 
 ### If the script stops
 
