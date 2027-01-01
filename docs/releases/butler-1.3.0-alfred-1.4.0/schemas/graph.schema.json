@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler graph --json (the layout Alfred draws too)",
+  "type": "object",
+  "required": ["rows", "edges", "lanes", "lane_count", "omitted", "more"],
+  "additionalProperties": false,
+  "properties": {
+    "rows": {
+      "description": "Versions, newest first; a row's index is its y position.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "short", "message", "author", "time", "tz_offset_min", "kind", "lane", "colour", "branches", "tags", "milestones", "head", "autosave_group"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "short": { "type": "string", "description": "First 12 characters of id" },
+          "message": { "type": "string", "description": "First line only" },
+          "author": { "type": "string" },
+          "time": { "type": "integer", "description": "Unix seconds, UTC" },
+          "tz_offset_min": { "type": "integer" },
+          "kind": { "enum": ["Normal", "Autosave", "Merge", "Milestone"] },
+          "lane": { "type": "integer", "minimum": 0, "description": "Column of the dot" },
+          "colour": { "type": "integer", "minimum": 0, "maximum": 7, "description": "Index into a palette of 8; one per branch lane" },
+          "branches": { "type": "array", "items": { "type": "string" } },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "milestones": { "type": "array", "items": { "type": "string" } },
+          "head": { "type": "boolean", "description": "The version the working folder is based on" },
+          "autosave_group": { "type": "integer", "minimum": 1, "description": "More than 1: that many consecutive autosaves drawn as one small dot" }
+        }
+      }
+    },
+    "edges": {
+      "description": "Lines from a version to each of its parents.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from_row", "from_lane", "to_row", "to_lane", "kind", "colour"],
+        "additionalProperties": false,
+        "properties": {
+          "from_row": { "type": "integer", "minimum": 0 },
+          "from_lane": { "type": "integer", "minimum": 0 },
+          "to_row": { "type": "integer", "minimum": 0, "description": "Equals the number of rows when the parent was left out by the limit: the line runs off the bottom" },
+          "to_lane": { "type": "integer", "minimum": 0 },
+          "kind": { "enum": ["straight", "open", "close"], "description": "straight: same lane. open: a branch's lane curves into its parent's lane in the next row (curve only; the parent's lane already has a line). close: a merge version curves out to its second parent's lane in the next row, then runs down to it." },
+          "colour": { "type": "integer", "minimum": 0, "maximum": 7 }
+        }
+      }
+    },
+    "lanes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["lane", "colour", "branch", "first_row", "last_row"],
+        "additionalProperties": false,
+        "properties": {
+          "lane": { "type": "integer", "minimum": 0 },
+          "colour": { "type": "integer", "minimum": 0, "maximum": 7 },
+          "branch": { "type": ["string", "null"], "description": "Branch whose head sits on this lane, if any" },
+          "first_row": { "type": "integer", "minimum": 0 },
+          "last_row": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "lane_count": { "type": "integer", "minimum": 0 },
+    "omitted": { "type": "integer", "minimum": 0, "description": "Versions left out by the limit: exact when the whole history was read, otherwise at least this many" },
+    "more": { "type": "boolean", "description": "There is older history than the rows show" },
+    "warnings": { "type": "array", "items": { "type": "string" }, "description": "CLI only; not part of the layout" }
+  }
+}

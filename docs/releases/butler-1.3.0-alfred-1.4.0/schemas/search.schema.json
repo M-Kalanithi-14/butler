@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler search --json",
+  "type": "object",
+  "required": ["hits", "warnings"],
+  "additionalProperties": false,
+  "properties": {
+    "hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["commit", "time", "tz_offset_min", "author", "path", "adapter", "op", "kind", "locator", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "time": { "type": "integer", "description": "Unix seconds, UTC" },
+          "tz_offset_min": { "type": "integer" },
+          "author": { "type": "string" },
+          "path": { "type": "string" },
+          "adapter": { "type": "string" },
+          "op": { "enum": ["added", "removed"] },
+          "kind": { "type": "string", "description": "Unit kind, e.g. paragraph, row, cell, line" },
+          "locator": { "type": "string", "description": "Position, e.g. block=7 or row=3" },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

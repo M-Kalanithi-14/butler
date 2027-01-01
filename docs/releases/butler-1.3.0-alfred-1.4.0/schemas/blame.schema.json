@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler blame --json",
+  "type": "object",
+  "required": ["path", "commit", "adapter", "lines", "warnings"],
+  "additionalProperties": false,
+  "properties": {
+    "path": { "type": "string" },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Version that was shown" },
+    "adapter": { "type": "string" },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "locator", "text", "commit", "time", "tz_offset_min", "author"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "enum": ["line", "row", "paragraph", "heading", "table", "cell", "slide", "page", "value", "file"] },
+          "locator": { "type": "string" },
+          "text": { "type": "string", "description": "Empty for kind file" },
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Version that last changed this unit" },
+          "time": { "type": "integer" },
+          "tz_offset_min": { "type": "integer" },
+          "author": { "type": "string" }
+        }
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

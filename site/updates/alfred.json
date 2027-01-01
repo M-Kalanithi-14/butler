@@ -1,11 +1,15 @@
 {
-  "version": "1.3.1",
-  "notes": "Butler 1.2.1 and Alfred 1.3.1 repair two security faults: a harmful saved version could place files outside the project folder, and a project from somebody else could choose which program Butler starts when you compare versions. Please update.",
-  "pub_date": "2026-12-26T10:11:43Z",
+  "version": "1.4.0",
+  "notes": "Butler 1.3.0 and Alfred 1.4.0\n\nBoth programs now run on Linux. Use install.sh to install Butler. Then run butler install alfred to get the desktop app. You can also use the Alfred AppImage. If you installed a Debian or RPM package, use your package manager for updates.\n\nButler 1.3.0\n\nWithout a terminal, Butler now declines requests for confirmation. Piping y no longer works. In a script, use --yes only if you want the command to go ahead.\n\nAlfred 1.4.0\n\nOpen Actions beside an item, right-click it or press Shift+F10. The menu explains why some choices are grey.\n\nYou can leave files out of saves, mark a version with a tag or milestone, and start a branch. You can also share versions through a folder, lock a file or copy a saved folder elsewhere. Before replacing files, check the list of unsaved changes.\n\nOpen Project care in Settings to check a project, preview a clean-up or export its history for Git. You can also export a saved version as a research package.\n\nClinical audit log\n\nBoth programs fix gaps in the clinical audit log. They cannot recover entries that earlier versions missed.",
+  "pub_date": "2026-12-29T10:09:05Z",
   "platforms": {
+    "linux-x86_64": {
+      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/Alfred_1.4.0_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjFaZDdTNFdvMUorblFTcTJsRlNIQ05WZ0Fsam9kUHVhL1pKc0xONTFGcGNLSm1oU0UwOExza2g5eDBONnBRVitYSUFlditPMXJBNGxuaDJFSllDZkFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTI5NjM4CWZpbGU6QWxmcmVkXzEuNC4wX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MS40LjAKVlJHYmgvNXZyaFhuMnl5aVlNWjE2aGgyamtFaFFkbVE5Q3pYNVZydXh6NkxxRUI0RXluazNkTlhhRTJCS0NZSjBkVnJ0L25HZ3lTVWkyUEl6YWZKRGc9PQo="
+    },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjlpaFpaRVR6b0xqNjZvUFJML2kxWGJOcndJSHZHYTArUXlsWUhORkNrTGcwMEZlam9yM3FoN3Ntd2YxNzVnQ01GdmtiL3VrL3ZITWV0eWpuUmNZMVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjc5OTAyCWZpbGU6QWxmcmVkXzEuMy4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjMuMQpLQ2JTOGd5b2dPUGVYTjhoRERLU3NXb0xOYUlMcHMrUmdrTkFGRU5KU2M0eERkQ0dZTjB2Y010ak5QZktTUGZ6L3dyTUpFRFNCMFlqNHd1dE9wNDVDdz09Cg==",
-      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.3.1/Alfred_1.3.1_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGFHbExqdUU1NjhUdEduZENRR1FzSHEvRi9JYy91dWZLT2hRNVlvKzBRWjNldnoxT0twMUpGa1NHTDNmaVdYTUtIVmVBVWlQdWxHa3oyOUhmZXBackFWcU1nWEM3c1E0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM4OTQ1CWZpbGU6QWxmcmVkXzEuNC4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMAp3OEt0bElCMTNDR01VZWZZS09ZVmRPWTlzWHhBV0hJaXZGYnRDSTljSUlNWjBwaDZqNGhJZ2g4MHEyajc2ck9QNGxNQkpleTFpL2pVWG9aa0NtQVZDUT09Cg==",
+      "url": "https://github.com/M-Kalanithi-14/butler/releases/download/alfred-v1.4.0/Alfred_1.4.0_x64-setup.exe"
     }
   }
 }

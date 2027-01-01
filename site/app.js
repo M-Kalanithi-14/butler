@@ -7,11 +7,11 @@
   var ISSUE = 'https://github.com/M-Kalanithi-14/butler/issues/new?template=feedback.yml';
   var FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSdRWFoRvF4u3Csy8uVrl1GZpuF95JDZNZMysz8Any_ON_uItg/viewform';
 
-  // Theme: System -> Light -> Dark -> System. System = no saved choice. The head script sets data-theme and data-mode before first paint.
+  // Theme: System -> Light -> Dark -> Black -> System. System = no saved choice. The head script sets data-theme and data-mode before first paint.
   var toggles = [].slice.call(document.querySelectorAll('[data-theme-toggle]'));
-  var NEXT = { system: 'light', light: 'dark', dark: 'system' };
+  var NEXT = { system: 'light', light: 'dark', dark: 'black', black: 'system' };
   function stored() {
-    try { var v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' ? v : 'system'; } catch (e) { return 'system'; }
+    try { var v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' || v === 'black' ? v : 'system'; } catch (e) { return 'system'; }
   }
   var mode = stored();
   function paint() {
@@ -242,7 +242,7 @@
     var themeWanted = null;
 
     function show(tab) { Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== tab; }); }
-    function opposite() { return root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; }
+    function opposite() { var effective = root.getAttribute('data-theme'); return effective === 'black' || effective === 'dark' ? 'light' : 'dark'; }
 
     var SCENES = [
       { tab: 'changes', dur: 3600, run: function (t) {
@@ -280,8 +280,9 @@
         // the window flips to the opposite theme for a while, then returns to the page theme
         themeWanted = flip ? opposite() : null;
         var effective = flip ? opposite() : root.getAttribute('data-theme');
-        cls(seg.light, 'on', effective !== 'dark');
-        cls(seg.dark, 'on', effective === 'dark');
+        var dark = effective === 'dark' || effective === 'black';
+        cls(seg.light, 'on', !dark);
+        cls(seg.dark, 'on', dark);
       } }
     ];
 
