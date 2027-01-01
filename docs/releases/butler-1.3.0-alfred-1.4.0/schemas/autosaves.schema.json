@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "butler autosaves --json",
+  "type": "object",
+  "required": ["autosaves", "more", "warnings"],
+  "properties": {
+    "autosaves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "branch", "time", "tz_offset_min", "message", "based_on", "added", "modified", "deleted", "after_save"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "branch": { "type": "string" },
+          "time": { "type": "integer", "description": "Unix seconds, UTC" },
+          "tz_offset_min": { "type": "integer" },
+          "message": { "type": "string" },
+          "based_on": { "type": ["string", "null"], "description": "The saved version the autosave was made on top of" },
+          "added": { "type": "integer", "minimum": 0 },
+          "modified": { "type": "integer", "minimum": 0 },
+          "deleted": { "type": "integer", "minimum": 0 },
+          "after_save": { "type": "boolean", "description": "A normal version was saved on the branch after this autosave" }
+        }
+      }
+    },
+    "total_if_past_end": { "type": ["integer", "null"], "description": "Set when --skip is at or past the end: how many autosaves there are" },
+    "more": { "type": "boolean", "description": "More autosaves follow this page (use --skip or --no-limit)" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

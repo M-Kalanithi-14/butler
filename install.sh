@@ -470,8 +470,8 @@ main() {
     for A; do :; done
     [ "$A" = --script-complete ] || die "This install script is incomplete, so nothing was done. Download it again."
     set -u
-    BV='@BUTLER_VERSION@'
-    BSHA='@BUTLER_SHA256@'
+    BV='1.3.0'
+    BSHA='95c6dd3192a55e7932589bcf311b9bd448ef17c04036b9ecbb1208dc90c561cd'
     BASE='https://github.com/M-Kalanithi-14/butler/releases/download'
     MK=.butler-install-sh
     LM='# butler-install'

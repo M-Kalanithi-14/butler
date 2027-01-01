@@ -227,8 +227,8 @@ html{scroll-padding-top:calc(56px + 16px)}
 /* Pictures with a dark file: .tl shows on a light page, .td on a dark one (button, or system setting when no data-theme is set). Same size, so the page does not move. */
 .archived-note{color:var(--text-2);font-size:.92em}
 .shot .td{display:none}
-html[data-theme=dark] .shot .tl{display:none}
-html[data-theme=dark] .shot .td{display:block}
+:is(html[data-theme=dark],html[data-theme=black]) .shot .tl{display:none}
+:is(html[data-theme=dark],html[data-theme=black]) .shot .td{display:block}
 @media (prefers-color-scheme:dark){html:not([data-theme]) .shot .tl{display:none}html:not([data-theme]) .shot .td{display:block}}
 @keyframes shot-in{from{opacity:0}}
 .shot .tl,.shot .td{animation:shot-in .2s}

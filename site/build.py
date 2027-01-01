@@ -35,7 +35,7 @@ file:line.
 
   <!-- on-dark-page: ../img/other.png | Caption on a dark page -->
   ![Caption](../img/shot.png)            the next figure shows other.png with that caption on a dark page. GitHub
-                                         ignores the comment and shows shot.png. Used for "the two other themes".
+                                         ignores the comment and shows shot.png. Theme examples show both figures.
 
   ```console               a command block: label "What you type" and a Copy button
   ```text                  an output block: label "What you see", no Copy button
@@ -102,8 +102,9 @@ STAR_LINK = "<a class=\"star\" href=\"https://github.com/M-Kalanithi-14/butler\"
 # Runs before first paint so the page never flashes the wrong theme.
 THEME_SCRIPT = (
     "<script>(function(){var t=null;try{t=localStorage.getItem('theme')}catch(e){}"
-    "document.documentElement.setAttribute('data-mode',t==='light'||t==='dark'?t:'system');"
-    "if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}"
+    "if(t!=='light'&&t!=='dark'&&t!=='black')t='system';"
+    "document.documentElement.setAttribute('data-mode',t);"
+    "if(t==='system'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}"
     "document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.add('js')})();</script>"
 )
 
@@ -127,7 +128,10 @@ __THEME_SCRIPT__
 <a class="skip" href="#main">Skip to content</a>
 <header class="gbar"><div class="gbar-in">
 <button class="gmenu-btn" type="button" aria-expanded="false" aria-controls="guide-nav" data-guide-menu><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Guide menu</span></button>
-<a class="brand" href="__UP__"><img src="__UP__favicon.png" width="24" height="24" alt="">Butler<span class="brand-g">Guide</span></a>
+<a class="brand" href="__UP__"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="__UP__favicon-dark.png">
+<img src="__UP__favicon.png" width="24" height="24" alt="">
+</picture>Butler<span class="brand-g">Guide</span></a>
 <nav class="gtop-links" aria-label="Main"><a href="__UP__">Home</a><a href="__UP__docs/" aria-current="page">Guide</a><a href="__UP__docs/releases.html">All releases</a><a href="__UP__#feedback">Ask us</a></nav>
 <div class="gbar-tools">
 <button class="gsearch-btn" type="button" aria-haspopup="dialog" data-search-open aria-label="Search the guide"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span class="gsearch-t">Search</span><kbd aria-hidden="true">/</kbd></button>
@@ -568,6 +572,9 @@ def rewrite_links(body: str, present: set) -> str:
 
     body = re.sub(r'href="([^"]*\.md(?:#[^"]*)?)"', fix, body)
     body = re.sub(r"<blockquote>\s*<p><strong>Known problem", '<blockquote class="notice">\n<p><strong>Known problem', body)
+    # The frozen guide used to alternate its light and dark examples. Update the search text too.
+    body = body.replace("<p>The pictures above show Alfred in one theme. The two other themes look like this:</p>",
+                        "<p>Here is how Alfred looks in all three themes:</p>")
     return body.replace('src="../img/', 'src="img/')
 
 
@@ -656,12 +663,33 @@ def png_size(path: Path):
     return struct.unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
 
 
-def check_theme_pictures(imgdir: Path) -> None:
-    """Every x.dark.png needs an x.png of the same size, so a theme swap changes only the colours."""
+def is_theme_demo(src: str, caption: str = "") -> bool:
+    if Path(src).stem.lower() in ("light", "dark", "black", "oled"):
+        return True
+    # The first sentence must label the theme. Later sentences may explain how to switch.
+    return re.match(
+        r"(?:(?:Alfred\s+)?in\s+(?:the\s+)?)?"
+        r"(?:(?:light|dark|black(?:\s+OLED)?|OLED)\s+(?:theme|mode)|OLED)"
+        r"(?:$|\.(?:\s|$))", caption.strip(), re.I
+    ) is not None
+
+
+def check_theme_pictures(imgdir: Path, demo_only: dict | None = None) -> list:
+    """Every x.dark.png needs an x.png of the same size, so a theme swap changes only the colours.
+    Returns a list of pictures that have no dark partner."""
+    warnings = []
     for d in sorted(imgdir.glob("*.dark.png")):
         light = d.with_name(d.name[: -len(".dark.png")] + ".png")
         if png_size(d) is None or png_size(d) != png_size(light):
             fail(f"{d}: not a PNG, or {light.name} is missing or has another size")
+    # A picture used only to illustrate a specific theme does not need a partner.
+    for p in sorted(imgdir.glob("*.png")):
+        src = f"img/{p.name}"
+        if p.name.endswith(".dark.png") or is_theme_demo(src) or (demo_only and demo_only.get(src)):
+            continue
+        if not p.with_suffix(".dark.png").is_file():
+            warnings.append(src)
+    return warnings
 
 
 def attr(tag: str, name: str) -> str:
@@ -686,7 +714,7 @@ def stash_fences(text: str):
     return FENCED_IN_LIST.sub(take, text), blocks
 
 
-def extend(body: str, imgdir: Path, stash: list = ()) -> str:
+def extend(body: str, imgdir: Path, stash: list = (), demo_only: dict | None = None) -> str:
     """Turn the Markdown extension markers and the plain Markdown shapes into the guide's HTML."""
     # steps: numbered cards
     body = re.sub(r"<!-- steps -->\s*<ol>", '<ol class="steps">', body)
@@ -738,37 +766,50 @@ def extend(body: str, imgdir: Path, stash: list = ()) -> str:
     body = re.sub(r"<blockquote>(\s*<p><strong>(?:Tip|Note|Careful):</strong>.*?)</blockquote>", quote, body, flags=re.S)
 
     # an image alone in its paragraph: a framed figure that opens larger.
-    # With a dark file (x.dark.png), or an on-dark-page marker, the figure holds two links; the page theme shows one (guide.css).
+    # Theme demonstrations stay literal; ordinary pictures with x.dark.png swap with the page theme.
     def figure(m: re.Match) -> str:
         other, other_cap, tag = m.group(1), m.group(2), m.group(3)
         src, alt, title = attr(tag, "src"), attr(tag, "alt"), attr(tag, "title")
         cap = title or alt
         size = png_size(imgdir / Path(src).name) if src.startswith("img/") else None
-        dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
         shown_alt = alt if title else ""  # the caption already says it; do not read it twice
-        dark, dark_cap = None, cap
+        demo = is_theme_demo(src, cap)
         if other:
-            dark, dark_cap = other.strip().replace("../img/", "img/"), html.escape(other_cap.strip())
-        elif src.endswith(".png") and (imgdir / (Path(src).stem + ".dark.png")).is_file():
-            dark = src[:-4] + ".dark.png"
+            other, other_cap = e(other.replace("../img/", "img/")), e(other_cap.strip())
+            demo = demo or is_theme_demo(other, other_cap)
+        if demo_only is not None:
+            # settings.png can also appear as an ordinary screenshot elsewhere in the same guide.
+            for path in (src, other):
+                if path:
+                    demo_only[path] = demo and demo_only.get(path, True)
+        if not other and not demo and src.endswith(".png") and (imgdir / (Path(src).stem + ".dark.png")).is_file():
+            other, other_cap = src[:-4] + ".dark.png", cap
 
-        def link(href: str, c: str, a: str, cls: str = "") -> str:
+        def link(href: str, c: str, a: str, dimensions, cls: str = "") -> str:
             name = f' aria-label="Enlarge: {c}"' if c else ""
+            dims = f' width="{dimensions[0]}" height="{dimensions[1]}"' if dimensions else ""
             return (f'<a class="shot-link{cls}" href="{href}"{name}>'
                     f'<img src="{href}" alt="{a}"{dims} loading="lazy" decoding="async"></a>')
 
-        if not dark:
-            capt = f"<figcaption>{cap}</figcaption>" if cap else ""
-            return f'<figure class="shot">{link(src, cap, shown_alt)}{capt}</figure>'
-        dsize = png_size(imgdir / Path(dark).name)
-        if size is None or dsize != size:
-            fail(f"picture {dark} is missing or not the same size as {src} (a swap must not move the page)")
-        dalt = dark_cap if title else ""
-        if dark_cap == cap:
+        def single(href: str, c: str, a: str, dimensions) -> str:
+            capt = f"<figcaption>{c}</figcaption>" if c else ""
+            return f'<figure class="shot">{link(href, c, a, dimensions)}{capt}</figure>'
+
+        if not other:
+            return single(src, cap, shown_alt, size)
+        other_size = png_size(imgdir / Path(other).name)
+        if size is None or other_size is None:
+            fail(f"picture {src} or {other} is missing or not a PNG")
+        if demo:
+            return single(other, other_cap, "", other_size) + single(src, cap, shown_alt, size)
+        if other_size != size:
+            fail(f"picture {other} is not the same size as {src} (a swap must not move the page)")
+        other_alt = other_cap if title else ""
+        if other_cap == cap:
             capt = f"<figcaption>{cap}</figcaption>" if cap else ""
         else:
-            capt = f'<figcaption><span class="tl">{cap}</span><span class="td">{dark_cap}</span></figcaption>'
-        return f'<figure class="shot">{link(src, cap, shown_alt, " tl")}{link(dark, dark_cap, dalt, " td")}{capt}</figure>'
+            capt = f'<figcaption><span class="tl">{cap}</span><span class="td">{other_cap}</span></figcaption>'
+        return f'<figure class="shot">{link(src, cap, shown_alt, size, " tl")}{link(other, other_cap, other_alt, size, " td")}{capt}</figure>'
 
     body = re.sub(r"(?:<!-- on-dark-page: (\S+) \| (.*?) -->\s*)?<p>(<img [^>]*>)</p>", figure, body)
 
@@ -925,8 +966,9 @@ def json_output(rel: dict) -> tuple:
 def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list, winget: bool, outdir: Path, here: str, ws: list) -> None:
     up = "../" if here == "" else "../../"
     outdir.mkdir(parents=True, exist_ok=True)
-    check_theme_pictures(RELEASES / rel["slug"] / "img")
-    shutil.copytree(RELEASES / rel["slug"] / "img", outdir / "img")
+    imgdir = RELEASES / rel["slug"] / "img"
+    demo_only = {}
+    shutil.copytree(imgdir, outdir / "img")
     shutil.copytree(RELEASES / rel["slug"] / "schemas", outdir / "schemas")
     md = markdown.Markdown(
         extensions=["tables", "fenced_code", "sane_lists", "toc"],
@@ -947,7 +989,7 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
                 raw = md.convert(text)
                 toc = flat_toc(md.toc_tokens)
                 raw = rewrite_links(raw, present)
-                body = extend(raw, RELEASES / rel["slug"] / "img", stash)
+                body = extend(raw, imgdir, stash, demo_only)
             for sec in search_sections(raw, title):
                 index.append([title, name, *sec])
             old = rel is not latest
@@ -965,6 +1007,9 @@ def render_release(rel: dict, latest: dict, rels: list, pages: dict, plan: list,
             )
             suffix = f"{label(rel)} guide" if old else "Butler guide"
             (outdir / name).write_text(page_html(f"{title} · {suffix}", up, extra, inner, latest, "search.json"), encoding="utf-8")
+    warnings = check_theme_pictures(imgdir, demo_only)
+    if here and warnings:  # latest is also rendered at the stable address
+        print(f"warning: {here} missing .dark.png partners: {', '.join(warnings)}")
     for old_name, new_name in LEGACY.items():
         if new_name in present:
             (outdir / old_name).write_text(redirect_html(old_name, new_name, up), encoding="utf-8")
@@ -1531,6 +1576,29 @@ def selftest() -> None:
         (d / "a.dark.png").write_bytes(head + struct.pack(">II", 5, 3))
         assert 'href="img/a.dark.png"' in extend('<p><img alt="A" src="img/a.png"></p>', d), "x.dark.png is found by name"
         assert 'dark' not in extend('<p><img alt="A" src="img/b.png"></p>', d), "a picture without a dark file stays as it is"
+        for name in ("settings.png", "settings.dark.png", "dark.png", "oled.png"):
+            (d / name).write_bytes(head + struct.pack(">II", 5, 3))
+        examples = markdown.markdown(
+            "The pictures above show Alfred in one theme. The two other themes look like this:\n\n"
+            "<!-- on-dark-page: ../img/settings.png | Alfred in the light theme. -->\n\n"
+            "![Alfred in the dark theme](../img/dark.png)\n\n![Alfred in the black OLED theme](../img/oled.png)"
+        )
+        out = extend(rewrite_links(examples, set()), d)
+        assert out.count('<figure class="shot">') == 3 and "two other themes" not in out, "show all three themes together"
+        assert re.findall(r'class="shot-link" href="img/(.*?)"', out) == ["settings.png", "dark.png", "oled.png"], "each demo has its own fixed link"
+        assert re.findall(r"<figcaption>(.*?)</figcaption>", out) == [
+            "Alfred in the light theme.", "Alfred in the dark theme", "Alfred in the black OLED theme"
+        ], "keep the light caption from the marker as well as the dark and OLED captions"
+        assert "settings.dark.png" not in extend('<p><img src="img/settings.png" title="Alfred in the light theme"></p>', d), "a theme caption prevents automatic pairing"
+        assert "settings.dark.png" in extend('<p><img src="img/settings.png" alt="Alfred settings screen"></p>', d), "ordinary uses of the same picture still swap"
+        for caption in ("Switch to dark mode", "Choose the light theme", "OLED settings",
+                        "Open Alfred in the dark theme", "In the light theme, click Save"):
+            out = extend(f'<p><img src="img/settings.png" alt="{caption}"></p>', d)
+            assert 'class="shot-link td" href="img/settings.dark.png"' in out, caption
+        for caption in ("Alfred in the dark theme", "OLED", "in the light theme",
+                        "Alfred in the black OLED theme. Switch to light mode in Settings."):
+            out = extend(f'<p><img src="img/settings.png" alt="{caption}"></p>', d)
+            assert 'class="shot-link" href="img/settings.png"' in out, caption
         try:
             check_theme_pictures(d)
         except Fail:
@@ -1649,7 +1717,7 @@ def main() -> None:
         linux_guide = ' See <a href="docs/install.html#install-on-linux">Linux installation and signature checks</a>.'
     landing = landing.replace('<!-- linux-guide -->', linux_guide)
     (OUT / "index.html").write_text(landing.replace("<!-- notices -->", notice_links(latest)).replace("<!-- warnings -->", landing_warnings(latest, ws)).replace("<!-- file-band -->", file_band()).replace("<!-- install-line -->", install_block(script)), encoding="utf-8")
-    for f in ("style.css", "guide.css", "letter.css", "favicon.png", "apple-touch-icon.png", "app.js", "guide.js", "letter.js", "reviews.json", "file-types.svg"):
+    for f in ("style.css", "guide.css", "letter.css", "favicon.png", "favicon-dark.png", "apple-touch-icon.png", "app.js", "guide.js", "letter.js", "reviews.json", "file-types.svg"):
         shutil.copy(SITE / f, OUT / f)
     shutil.copytree(SITE / "fonts", OUT / "fonts")
     shutil.copytree(SITE / "voice", OUT / "voice")

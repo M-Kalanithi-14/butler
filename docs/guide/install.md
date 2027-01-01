@@ -281,6 +281,10 @@ For a single download, choose the `.deb` for Debian, Ubuntu or Mint, or the `.rp
 
 For Alfred alone, download the AppImage. For example, run `chmod +x Alfred_1.4.0_amd64.AppImage`, then `./Alfred_1.4.0_amd64.AppImage`. It needs glibc 2.35 or newer and FUSE 2 (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on Ubuntu 24.04).
 
+On minimal systems without a desktop, the AppImage needs the usual desktop libraries: fontconfig, HarfBuzz, FriBidi, EGL and OpenGL ES.
+
+On Debian or Ubuntu, run `sudo apt install libfontconfig1 libharfbuzz0b libfribidi0 libegl1 libgles2`.
+
 ### Check a signature by hand
 
 Install `minisign` and compare the key below with the updater public key in a trusted copy of the source. Download the Butler tarball from the release page. Extract it to get the program and its `.sig` file:

@@ -34,32 +34,32 @@
     const figure = el('span', 'lt-alfred');
     figure.setAttribute('aria-hidden', 'true');
     figure.innerHTML = `
-      <svg viewBox="102 102 820 820" fill="#12253f" focusable="false">
+      <svg viewBox="102 102 820 820" fill="var(--lt-navy)" focusable="false">
         <defs>
           <g id="lt-glove" stroke-linecap="round" stroke-linejoin="round">
-            <path fill="#132944" d="M136 940Q131 885 186 826L279 873L254 954Z"/>
-            <path fill="#fbfdff" stroke="#acbbcd" stroke-width="3" d="M167 851L193 813L276 846L271 894Q212 898 167 851Z"/>
+            <path fill="var(--lt-sleeve)" d="M136 940Q131 885 186 826L279 873L254 954Z"/>
+            <path fill="var(--lt-cuff)" stroke="var(--lt-cuff-edge)" stroke-width="3" d="M167 851L193 813L276 846L271 894Q212 898 167 851Z"/>
             <circle cx="195" cy="856" r="7"/>
-            <path fill="#f9fcff" stroke="#b1bfd0" stroke-width="3" d="M189 825C165 787 168 741 192 720Q210 703 224 719L229 757
+            <path fill="var(--lt-glove)" stroke="var(--lt-glove-edge)" stroke-width="3" d="M189 825C165 787 168 741 192 720Q210 703 224 719L229 757
               L262 738C287 724 299 747 281 761L267 770C290 766 297 788 279 799Q290 810 273 823
               Q277 838 254 845Q213 854 189 825Z"/>
-            <path fill="none" stroke="#b1bfd0" stroke-width="3.5" d="M267 770L239 787M279 799L249 812M273 823L253 831"/>
+            <path fill="none" stroke="var(--lt-glove-edge)" stroke-width="3.5" d="M267 770L239 787M279 799L249 812M273 823L253 831"/>
           </g>
         </defs>
-        <rect x="102" y="102" width="820" height="820" rx="155" fill="#e9f1fc"/>
+        <rect x="102" y="102" width="820" height="820" rx="155" fill="var(--lt-tile)"/>
         <g class="lt-breathe">
           <path d="M167 906Q195 732 226 713L400 646H624L798 713Q829 732 857 906V936H167Z"/>
-          <path fill="white" d="M424 614L443 575H581L600 614L651 681L560 938H464L373 681Z"/>
-          <path fill="#233b5b" d="M425 614Q410 620 373 657L336 731L378 756L316 739Q310 738 313 747Q350 851 410 938H476
+          <path fill="var(--lt-shirt)" d="M424 614L443 575H581L600 614L651 681L560 938H464L373 681Z"/>
+          <path fill="var(--lt-lapel)" d="M425 614Q410 620 373 657L336 731L378 756L316 739Q310 738 313 747Q350 851 410 938H476
             Q404 690 425 614M599 614Q614 620 651 657L688 731L646 756L708 739Q714 738 711 747Q674 851 614 938H548Q620 690 599 614"/>
-          <path fill="#f3d3b7" d="M427 550H597L598 614Q566 648 512 680Q458 648 426 614Z"/>
-          <path fill="#e7b391" d="M427 551H597V596Q512 694 427 596Z"/>
+          <path fill="var(--lt-skin)" d="M427 550H597L598 614Q566 648 512 680Q458 648 426 614Z"/>
+          <path fill="var(--lt-skin-shadow)" d="M427 551H597V596Q512 694 427 596Z"/>
           <path d="M512 699C491 679 445 658 441 669Q428 702 441 736C445 747 491 726 512 706
             C533 726 579 747 583 736Q596 702 583 669C579 658 533 679 512 699Z"/>
-          <circle cx="512" cy="702.5" r="21" fill="#115dd6"/>
+          <circle cx="512" cy="702.5" r="21" fill="var(--lt-blue)"/>
           <g class="lt-nod"><g class="lt-head">
-            <path fill="#e7b391" d="M382 415C320 375 347 509 390 499H634C677 509 704 375 642 415Z"/>
-            <path fill="#f3d3b7" d="M367 384Q374 430 389 510C397 552 408 566 459 607C487 630 537 630 565 607
+            <path fill="var(--lt-skin-shadow)" d="M382 415C320 375 347 509 390 499H634C677 509 704 375 642 415Z"/>
+            <path fill="var(--lt-skin)" d="M367 384Q374 430 389 510C397 552 408 566 459 607C487 630 537 630 565 607
               C616 566 627 552 635 510Q650 430 657 384L617 268L438 253L377 314Z"/>
             <path d="M364 409Q332 278 395 252C429 176 582 185 611 244C680 254 675 335 660 409Q657 409 654 411L647 439L638 444
               C641 372 622 376 626 354Q632 308 595 287Q547 312 485 299C432 283 391 290 398 357C401 374 382 373 386 444
@@ -71,12 +71,12 @@
             <g class="lt-gaze">
               <g class="lt-eyes">
                 <ellipse cx="449" cy="428" rx="12" ry="15.5"/><ellipse cx="575" cy="428" rx="12" ry="15.5"/>
-                <g fill="#e9f1fc" opacity=".86"><circle cx="445" cy="422" r="2.6"/><circle cx="571" cy="422" r="2.6"/></g>
+                <g fill="var(--lt-glint)" opacity=".86"><circle cx="445" cy="422" r="2.6"/><circle cx="571" cy="422" r="2.6"/></g>
               </g>
-              <path class="lt-lids" fill="#f3d3b7" d="M431 400H467V417Q449 406 431 417ZM557 400H593V417Q575 406 557 417Z"/>
+              <path class="lt-lids" fill="var(--lt-skin)" d="M431 400H467V417Q449 406 431 417ZM557 400H593V417Q575 406 557 417Z"/>
             </g>
-            <path fill="none" d="M500 426C500 459 483 473 494 485Q511 502 531 485" stroke="#e6b592" stroke-width="8.5" stroke-linecap="round"/>
-            <path class="lt-mouth" fill="#db9b78" d="M479 552Q512 571 545 552Q512 571 479 552Z" stroke="#db9b78" stroke-linejoin="round" stroke-width="8"/>
+            <path fill="none" d="M500 426C500 459 483 473 494 485Q511 502 531 485" stroke="var(--lt-nose)" stroke-width="8.5" stroke-linecap="round"/>
+            <path class="lt-mouth" fill="var(--lt-lips)" d="M479 552Q512 571 545 552Q512 571 479 552Z" stroke="var(--lt-lips)" stroke-linejoin="round" stroke-width="8"/>
             <path class="lt-whiskers" d="M512 502C476 474 462 523 436 520C421 519 425 496 441 504C432 489 410 506 419 524
               C431 551 491 547 512 521C533 547 593 551 605 524C614 506 592 489 583 504C599 496 603 519 588 520C562 523 548 474 512 502Z"/>
           </g></g>
@@ -150,8 +150,6 @@
     const mouth = q('.lt-mouth', figure);
     mouth.classList.toggle('lt-speaking', !!pose);
     mouth.setAttribute('d', lips[pose]);
-    mouth.style.fill = pose ? '#803f36' : '';
-    mouth.style.strokeWidth = pose ? '4' : '';
     q('.lt-whiskers', figure).style.transform = pose ? `translateY(-${pose % 3 + 2}px)` : '';
   }
 
@@ -525,15 +523,15 @@
         <div class="lt-pocket"></div>
       </div>
       <div class="lt-address">
-        <svg viewBox="0 0 600 300" fill="#12253f">
-          <g fill="none" stroke="#526781" stroke-width="1.2">
+        <svg viewBox="0 0 600 300" fill="var(--lt-ink)">
+          <g fill="none" stroke="var(--lt-stamp)" stroke-width="1.2">
             <rect x="488" y="25" width="82" height="91" stroke-dasharray="3 3" stroke-width="3"/>
             <rect x="494" y="31" width="70" height="79"/>
             <path d="M503 70q26-52 52 0-26 52-52 0Z"/>
             <path d="M428 71q20-11 40 0t40 0M428 80q20-11 40 0t40 0M428 89q20-11 40 0t40 0" opacity=".52"/>
           </g>
           <text x="520" y="80" font-size="29" font-family="Georgia,serif">B</text>
-          <path d="M154 247H512" stroke="#c8bda9"/>
+          <path d="M154 247H512" stroke="var(--lt-rule)"/>
           <defs><mask id="lt-ink" maskUnits="userSpaceOnUse" x="-10" y="-10" width="620" height="320"></mask></defs>
           <g class="lt-script" mask="url(#lt-ink)">
             <text x="33" y="60">From: a visitor,</text>
@@ -542,11 +540,11 @@
           </g>
           <g class="lt-pen" opacity="0">
             <g transform="rotate(38)" stroke-linejoin="round">
-              <path d="M0 0L-9-19L-6-34H6L9-19Z" fill="#d5dae2" stroke="#12253f" stroke-width="1.3"/>
-              <path d="M0 0V-19" stroke="#12253f"/><circle cy="-19" r="2.6"/>
+              <path d="M0 0L-9-19L-6-34H6L9-19Z" fill="var(--lt-nib)" stroke="var(--lt-ink)" stroke-width="1.3"/>
+              <path d="M0 0V-19" stroke="var(--lt-ink)"/><circle cy="-19" r="2.6"/>
               <path d="M-7-31L-11-92L-9-179Q-9-198 0-210Q9-198 9-179L11-92L7-31Z"/>
-              <path d="M-8-35H8M-9-53H9M-10-164H10M-10-170H10" stroke="#b1bdce" stroke-width="3"/>
-              <path d="M-6-63L-7-159" stroke="#486387" stroke-width="3"/>
+              <path d="M-8-35H8M-9-53H9M-10-164H10M-10-170H10" stroke="var(--lt-pen-band)" stroke-width="3"/>
+              <path d="M-6-63L-7-159" stroke="var(--lt-pen-glint)" stroke-width="3"/>
             </g>
           </g>
         </svg>
@@ -578,7 +576,7 @@
       path.setAttribute('stroke-width', size * .68);
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      path.setAttribute('stroke', 'white');
+      path.setAttribute('stroke', 'var(--lt-ink)');
       path.setAttribute('fill', 'none');
       mask.append(path);
       const length = path.getTotalLength();
@@ -608,7 +606,7 @@
     actor.setAttribute('aria-hidden','true');
     const hands = el('div', 'lt-hands');
     hands.setAttribute('aria-hidden','true');
-    hands.innerHTML = `<svg viewBox="102 102 820 820" fill="#12253f">
+    hands.innerHTML = `<svg viewBox="102 102 820 820" fill="var(--lt-navy)">
       <use href="#lt-glove"/><use href="#lt-glove" transform="translate(1024 0) scale(-1 1)"/></svg>`;
     run.layer.append(actor, hands);
     actor.append(figure);
@@ -957,7 +955,7 @@
     if (!icon || !icon.animate || !getComputedStyle(root).getPropertyValue('--lt-ease')) return;
     figure = portrait();
     home.append(figure);
-    icon.replaceWith(home);
+    (icon.closest('picture') || icon).replaceWith(home);
     front = enliven(figure);
     live.setAttribute('aria-live', 'polite');
     live.setAttribute('aria-atomic', 'true');

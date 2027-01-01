@@ -5,8 +5,8 @@
 # that the last line calls, so a script that arrives only in part does nothing. It never calls exit.
 param([switch]$Alfred)
 function Install-Butler([bool]$WithAlfred = $(throw 'Incomplete script, nothing was done.')) {
-    $BV = '1.2.1'; $BSHA = 'e88e15861f0c1bd0f691597ebf7d4104b5d2b210094149e632b2786a6094e96e'
-    $AV = '1.3.1'; $ASHA = 'a51801e81c6fddf163e02b6261f824711b26f0752b9a5f0d856d0f8aad8db532'
+    $BV = '1.3.0'; $BSHA = '59cd0457a64ece2de1a3512242f89485a6f37917ac5a91e88cfa92e888266bf8'
+    $AV = '1.4.0'; $ASHA = 'b22a9412439cf39409b0a49a1a2fd50ec8f5d2c0338b0e8b5cec926bf32febe7'
     $Base = 'https://github.com/M-Kalanithi-14/butler/releases/download'
     $UK = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Butler'
     $UKM = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Butler'
