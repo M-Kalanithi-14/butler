@@ -45,7 +45,7 @@
     var masks = [].slice.call(band.querySelectorAll('.band-mask'));
     var widths = [], x = 0, BASE = -45, vel = BASE, run = false, last = 0, raf = 0, shown = false;
     var measure = function () { widths = masks.map(function (m) { return m.querySelector('.band-track').offsetWidth; }); };
-    var paint = function () {
+    var paintBand = function () {
       masks.forEach(function (m, i) {
         var w = widths[i], v = i ? -x : x;
         if (w) m.style.setProperty('--x', (((v % w) + w) % w - w) + 'px');
@@ -60,7 +60,7 @@
       if (!pulling) {
         vel += (BASE - vel) * (1 - Math.exp(-dt * 3)); // a run-out after a pull settles to the calm speed
         if (!paused()) x += vel * dt;
-        paint();
+        paintBand();
       }
       raf = requestAnimationFrame(frame);
     };
@@ -97,7 +97,7 @@
       x += d;
       press.v = 0.7 * press.v + 0.3 * (d / dt * 1000);
       press.lastX = e.clientX; press.lastT = e.timeStamp;
-      paint();
+      paintBand();
     });
     var release = function (e) {
       if (!press || e.pointerId !== press.id || (e.type === 'lostpointercapture' && e.target !== band)) return; // touch captures to the tile first: that release bubbles here
